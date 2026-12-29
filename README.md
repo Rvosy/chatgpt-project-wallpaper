@@ -53,7 +53,7 @@ powershell.exe -NoProfile -File .\plugins\project-wallpaper\windows\Install.ps1
 ## 壁纸与设置
 
 - **视频**　读取 `project.json` 中的 `file`，静音循环播放。格式兼容性取决于客户端解码器，建议先试 H.264 MP4 或 WebM。
-- **场景**　支持 `scene.pkg` 和散装场景 JSON，使用 [WebWallGL](https://github.com/oneincase/webwallgl) 渲染。两端均可调开关、滑块、颜色、选项和文本。未执行 SceneScript，部分脚本、着色器和交互效果可能缺失。无法加载时会尝试预览图。Web 和 Application 类型不受支持。
+- **场景**　支持 `scene.pkg` 和散装场景 JSON，使用 [WebWallGL](https://github.com/oneincase/webwallgl) 渲染。桌面端和离线预览共用高分屏采样和 FXAA 抗锯齿，可调开关、滑块、颜色、选项和文本。未执行 SceneScript，部分脚本、着色器和交互效果可能缺失。无法加载时会尝试预览图。Web 和 Application 类型不受支持。
 - **画面**　不透明度、暗化、模糊、填充方式和暂停对每个项目独立保存。
 - **场景属性**　首次选择时读取工程声明，并从壁纸目录的单张 `config.json` 或 Steam 库的 `steamapps/common/wallpaper_engine/config.json` 匹配 `wproperties`。多屏优先正在显示该壁纸的屏幕，其次 Monitor0。未找到的参数使用工程预设或作者默认值。自定义 Steam 位置可设置 `STEAM_PATH` 指向含 `steamapps` 的目录。
 - **本地副本**　保存后按项目 ID 和源目录保留副本。以后修改副本，不写回 Steam。重置参数回到初始导入值和默认画面设置，移除壁纸会解除绑定并保留副本。原壁纸文件需要留在原处。

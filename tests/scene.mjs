@@ -195,8 +195,10 @@ try {
   console.log('Native choice, cancel, invalid directory and limited transfer OK')
   console.log('initial', await inspect())
   const viewport = async () => (await inspect()).canvas
-  await wait((s) => s.canvas?.[0] === 440)
-  assert.deepEqual(await viewport(), [440, 280, 440, 280])
+  await wait((s) => s.canvas?.[0] === 660)
+  assert.deepEqual(await viewport(), [660, 420, 440, 280])
+  assert.equal((await inspect()).quality.antiAliasing, 'fxaa')
+  assert.equal((await inspect()).quality.upscaling, 'off')
   await page.evaluate(() => {
     const main = document.querySelector('main')
     main.style.width = '660px'
@@ -207,9 +209,32 @@ try {
   })
   const scaled = await viewport()
   assert.deepEqual(scaled.slice(2), [660, 420])
-  await wait((s) => s.canvas?.[0] === 660)
-  assert.deepEqual(await viewport(), [660, 420, 660, 420])
+  await wait((s) => s.canvas?.[0] === 990)
+  assert.deepEqual(await viewport(), [990, 630, 660, 420])
   console.log('scene resize: scaled and settled', scaled, await viewport())
+  const canvasId = async () => {
+    const { nodes } = await c.send('DOM.getFlattenedDocument', { depth: -1, pierce: true })
+    return nodes.find((node) => node.nodeName === 'CANVAS')?.backendNodeId
+  }
+  await c.send('DOM.enable')
+  const firstCanvas = await canvasId()
+  assert.ok(firstCanvas)
+  const measureDpi = async (dpr, width, height) => {
+    await c.send('Emulation.setDeviceMetricsOverride', {
+      width: dpr === 2 ? 1281 : 1280,
+      height: 720,
+      mobile: false,
+      deviceScaleFactor: dpr,
+    })
+    await wait((s) => s.canvas?.[0] === width && s.canvas?.[1] === height)
+    assert.deepEqual(await viewport(), [width, height, 660, 420])
+    assert.equal((await inspect()).applied.brightness, 0.25)
+    assert.equal(await canvasId(), firstCanvas)
+  }
+  await measureDpi(2, 1320, 840)
+  await measureDpi(1.25, 990, 630)
+  await c.send('Emulation.clearDeviceMetricsOverride')
+  console.log('DPI changes retained scene settings and CSS bounds')
   await open()
   await scene('stars').click()
   await scene('brightness').fill('0.63')

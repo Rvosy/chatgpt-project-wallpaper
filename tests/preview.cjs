@@ -24,6 +24,12 @@ function sample(name) {
     await page.evaluate(
       (files) => {
         window.opened = []
+        const mount = WebWallGL.mount
+        WebWallGL.mount = (view, options) => {
+          window.decodeWidth = view.clientWidth
+          window.renderQuality = options.quality
+          return mount(view, options)
+        }
         window.showDirectoryPicker = async ({ mode }) => {
           if (mode !== 'read') throw Error('unexpected permission')
           return {
@@ -53,6 +59,17 @@ function sample(name) {
         !document.querySelector('#apply').disabled,
     )
     assert.deepEqual(requests, [])
+    const quality = await page.evaluate(() => ({
+      decodeWidth: window.decodeWidth,
+      viewport: window.innerWidth,
+      drawWidth: document.querySelector('.plane canvas').width,
+      pane: document.querySelector('.plane').clientWidth,
+      aa: window.renderQuality.antiAliasing,
+    }))
+    assert.ok(quality.decodeWidth >= quality.viewport)
+    assert.ok(quality.decodeWidth > quality.pane)
+    assert.equal(quality.drawWidth, Math.round(quality.pane * 1.5))
+    assert.equal(quality.aa, 'fxaa')
     assert.deepEqual(await page.evaluate(() => window.opened.sort()), [
       'preview.jpg',
       'project.json',

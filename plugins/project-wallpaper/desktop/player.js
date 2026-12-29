@@ -91,54 +91,6 @@ function createWallpaperPlayer({ root, read, visible, status, restore = () => {}
     root.append(surface, mask)
     return (active = { surface, mask })
   }
-  // Keep the WebGL drawing buffer stable while the window manager streams resize events.
-  // The compositor scales the existing picture until the new viewport settles.
-  function sceneViewport(layer) {
-    const parent = layer.surface
-    const view = document.createElement('div')
-    view.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0'
-    parent.append(view)
-    let width, height, timer
-    function commit(w, h) {
-      width = w
-      height = h
-      view.style.width = w + 'px'
-      view.style.height = h + 'px'
-      view.style.transform = ''
-    }
-    commit(parent.clientWidth, parent.clientHeight)
-    const observer = new ResizeObserver(([{ contentRect }]) => {
-      const w = Math.round(contentRect.width),
-        h = Math.round(contentRect.height)
-      clearTimeout(timer)
-      if (!w || !h) return
-      if (!width || !height || (width === w && height === h)) {
-        commit(w, h)
-        return
-      }
-      let x = w / width,
-        y = h / height
-      if (layer.fit === 'cover') x = y = Math.max(x, y)
-      else if (layer.fit === 'contain') x = y = Math.min(x, y)
-      view.style.transform =
-        'translate(' +
-        (w - width * x) / 2 +
-        'px,' +
-        (h - height * y) / 2 +
-        'px) scale(' +
-        x +
-        ',' +
-        y +
-        ')'
-      timer = setTimeout(() => commit(w, h), 120)
-    })
-    observer.observe(parent)
-    layer.releaseViewport = () => {
-      clearTimeout(timer)
-      observer.disconnect()
-    }
-    return view
-  }
   async function show() {
     stop()
     const state = read()
@@ -171,14 +123,10 @@ function createWallpaperPlayer({ root, read, visible, status, restore = () => {}
         if (!s.source) throw Error('未找到场景入口')
         const fit = state.fit,
           properties = { ...state.values }
-        const scene = await WebWallGL.mount(sceneViewport(a), {
+        const scene = await mountScene(a, a.surface, {
           source: s.source,
           fit,
           properties,
-          scriptTrust: 'off',
-          fps: 30,
-          renderDpr: 1,
-          volume: 0,
           onError(e) {
             if (a.scene) failed(a, e)
           },

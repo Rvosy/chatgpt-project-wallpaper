@@ -18,6 +18,7 @@ export const source = [
   read('color.js'),
   read('properties.js'),
   read('editor.js'),
+  read('scene.js'),
   read('player.js'),
   read('native-layer.js'),
 ].join('\n;\n')

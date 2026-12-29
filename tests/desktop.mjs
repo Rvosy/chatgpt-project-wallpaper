@@ -104,7 +104,12 @@ try {
       const s = await evaluate('wallpaperLab.inspect()')
       if (s.error || Date.now() - start > 12000)
         throw Error(JSON.stringify({ type: s.type, error: s.error, status: s.status, key: s.key }))
-      if (s.type === type && s.key === name && (s.videoTime > 0 || s.canvas?.[0] === 440)) {
+      if (
+        s.type === type &&
+        s.key === name &&
+        (s.videoTime > 0 ||
+          (s.canvas?.[2] === 440 && s.canvas[0] >= 440 && s.quality?.antiAliasing === 'fxaa'))
+      ) {
         assert.equal(s.alpha, alpha)
         console.log('Verified', name, s.alpha, s.canvas || s.videoTime)
         break

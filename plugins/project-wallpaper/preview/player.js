@@ -65,6 +65,7 @@ function dispose() {
   active = null
   if (!a) return
   a.stop?.()
+  a.releaseViewport?.()
   a.scene?.destroy()
   if (a.video) {
     a.video.removeAttribute('src')
@@ -154,13 +155,9 @@ async function render() {
     } else {
       if (!s.source) throw Error('没有找到场景入口')
       let firstWarning
-      const scene = await WebWallGL.mount(plane, {
+      const scene = await mountScene(a, plane, {
         source: s.source,
-        scriptTrust: 'off',
         fit: a.fit,
-        volume: 0,
-        fps: 30,
-        renderDpr: 1,
         onDiagnostic(msg, level) {
           if (level !== 'info') {
             console.warn(msg)

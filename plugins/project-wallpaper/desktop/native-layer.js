@@ -395,6 +395,7 @@ globalThis.wallpaperLab = {
       status: assigned.get(key)?.status,
       videoTime: active?.video?.currentTime,
       scenePaused: active?.scene?.paused,
+      quality: active?.scene?.getQuality(),
       fields: assigned.get(key)?.fields?.length,
       applied: active?.scene?.getProperties(),
     }

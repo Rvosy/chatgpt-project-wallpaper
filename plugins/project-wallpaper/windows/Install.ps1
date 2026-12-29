@@ -64,11 +64,21 @@ function Write-WallpaperIcon([string]$path) {
     } finally { $out.Dispose() }
 }
 
+$legacy = $null
 if (!$CheckOnly) {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($shortcut)
     if ((Test-Path -LiteralPath $shortcut) -and $link.TargetPath -ne $exe) {
-        throw "桌面已有同名快捷方式，已保留原文件：$shortcut"
+        # A previous install run from the Store app can be redirected into its package cache.
+        $package = Get-AppxPackage OpenAI.Codex | Select-Object -First 1
+        if ($package -and !$env:PROJECT_WALLPAPER_HOME) {
+            $legacy = Join-Path $env:LOCALAPPDATA ("Packages\" + $package.PackageFamilyName + "\LocalCache\Local\ProjectWallpaper")
+        }
+        if (!$legacy -or $link.TargetPath -ne (Join-Path $legacy 'app\ProjectWallpaper.exe') -or
+            !(Test-Path -LiteralPath (Join-Path $legacy 'app\plugin.json')) -or
+            (Get-Content -Encoding UTF8 -Raw -LiteralPath (Join-Path $legacy 'app\plugin.json') | ConvertFrom-Json).name -ne 'project-wallpaper') {
+            throw "桌面已有同名快捷方式，已保留原文件：$shortcut"
+        }
     }
 }
 [void][IO.Directory]::CreateDirectory($destination)
@@ -83,6 +93,10 @@ foreach ($part in 'desktop','vendor','LICENSE','THIRD-PARTY.txt','plugin.json') 
 $check = Start-Process -FilePath $exe -ArgumentList '--check' -Wait -PassThru -WindowStyle Hidden
 if ($check.ExitCode -ne 0) { throw '未通过桌面入口检查，请确认已安装 ChatGPT 和 Node.js。' }
 if ($CheckOnly) { Write-Output $exe; return }
+if ($legacy) {
+    & $node (Join-Path $PSScriptRoot 'migrate.mjs') $legacy $root
+    if ($LASTEXITCODE -ne 0) { throw '原壁纸配置未能合并，已保留原快捷方式。' }
+}
 $link.TargetPath = $exe
 $link.WorkingDirectory = $destination
 $link.IconLocation = "$icon,0"

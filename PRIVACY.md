@@ -21,6 +21,8 @@ Project Wallpaper 是一个本地运行的社区项目。它不提供托管后�
 
 可以用 `PROJECT_WALLPAPER_HOME` 指定一个独立的绝对路径。目录中 `wallpapers.json` 保存项目 ID、壁纸路径、初始参数和自定义值。场景文本参数可能包含个人信息。正常启动时，账号和项目仍由 ChatGPT 在原位置管理。隔离测试使用 `test/profile` 和 `test/codex`，可能包含测试登录状态和历史记录。
 
+Windows 安装程序从商店缓存迁移旧入口时，合并前会将当前配置备份到同目录下的 `wallpapers.before-import-*.json`，旧目录中的原文件也会保留。备份同样包含本地路径。
+
 桌面组件跟踪本地配置文件变化。`desktop-session.json` 记录本次连接的进程编号，连接结束时清除。`desktop.log` 在本机记录启动、退出和连接错误，错误消息可能包含路径。
 
 只清除壁纸配置时，先完全退出 ChatGPT，再删除该目录中的 `wallpapers.json`。删除整个目录会同时清除其中的测试数据，请先核对路径和备份需求。不要把这些文件附在公开问题中。

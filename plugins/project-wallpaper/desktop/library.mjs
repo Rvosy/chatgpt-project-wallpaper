@@ -137,14 +137,21 @@ export function importDefaults(folder, meta) {
   }
   return {}
 }
+export function loadProjects(file) {
+  const db = existsSync(file) ? parse(file) : { version: 1, projects: [] }
+  if (db.version !== 1 || !Array.isArray(db.projects))
+    throw Error('壁纸配置版本不兼容，请保留原文件。')
+  return db.projects
+}
+export function writeProjects(file, projects) {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = file + '.' + process.pid + '.tmp'
+  writeFileSync(tmp, JSON.stringify({ version: 1, projects }, null, 2), { mode: 0o600 })
+  renameSync(tmp, file)
+}
 export function library(root) {
   const file = join(root, 'wallpapers.json')
-  function readProjects() {
-    const db = existsSync(file) ? parse(file) : { version: 1, projects: [] }
-    if (db.version !== 1 || !Array.isArray(db.projects))
-      throw Error('壁纸配置版本不兼容，请保留原文件。')
-    return db.projects
-  }
+  const readProjects = () => loadProjects(file)
   const find = (id, projects = readProjects()) => projects.find((p) => p.id === id)
   const sources = new Map()
   function entry(id, folder, meta) {
@@ -206,10 +213,7 @@ export function library(root) {
         project.items.push({ folder: item.folder, settings })
       } else project.current = null
       const projects = current.filter((p) => p.id !== id).concat(project)
-      mkdirSync(root, { recursive: true, mode: 0o700 })
-      const tmp = file + '.' + process.pid + '.tmp'
-      writeFileSync(tmp, JSON.stringify({ version: 1, projects }, null, 2), { mode: 0o600 })
-      renameSync(tmp, file)
+      writeProjects(file, projects)
     },
   }
 }

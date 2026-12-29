@@ -140,25 +140,30 @@ function persist(id) {
     if (editing?.id === id) editing.note.textContent = errors.get(id)
   })
 }
-async function restoreProject(id) {
-  if (!savedIds.has(id) || assigned.has(id) || restoring.has(id) || errors.has(id)) return
+async function readWallpaper(op, id, valid) {
   const input = document.createElement('input')
   input.type = 'file'
   input.multiple = true
-  restoring.set(id, input)
+  const info = await request(op, id, input)
+  if (!info || !valid()) return null
+  const files = Array.from(input.files)
+  if (files.length !== info.paths.length) throw Error('壁纸目录中的文件未完整加载。')
+  const source = await detect(files, info.paths)
+  return valid() ? prepare(source, info) : null
+}
+async function restoreProject(id) {
+  if (!savedIds.has(id) || assigned.has(id) || restoring.has(id) || errors.has(id)) return
+  const token = Symbol()
+  restoring.set(id, token)
+  const valid = () =>
+    restoring.get(id) === token && !assigned.has(id) && !(editing?.id === id && editing.dirty)
   try {
-    const info = await request('restore', id, input)
-    if (!info) {
+    const state = await readWallpaper('restore', id, valid)
+    if (!valid()) return
+    if (!state) {
       savedIds.delete(id)
       return
     }
-    if (restoring.get(id) !== input) return
-    const files = Array.from(input.files)
-    if (files.length !== info.paths.length) throw Error('壁纸目录中的文件未完整加载。')
-    const source = await detect(files, info.paths)
-    if (restoring.get(id) !== input || assigned.has(id) || (editing?.id === id && editing.dirty))
-      return
-    const state = prepare(source, info)
     assigned.set(id, state)
     if (editing?.id === id) {
       editing.old = copyState(state)
@@ -166,12 +171,12 @@ async function restoreProject(id) {
     }
     if (id === key) await show()
   } catch (e) {
-    if (restoring.get(id) !== input) return
+    if (!valid()) return
     errors.set(id, '恢复壁纸失败，' + e.message)
     console.warn('恢复壁纸失败', e)
     if (editing?.id === id) editing.note.textContent = errors.get(id)
   } finally {
-    if (restoring.get(id) === input) restoring.delete(id)
+    if (restoring.get(id) === token) restoring.delete(id)
   }
 }
 function copyState(s) {

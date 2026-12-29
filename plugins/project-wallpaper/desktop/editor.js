@@ -10,11 +10,6 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
   header.append(make('span', group.querySelector('span')?.className, '项目壁纸'))
   const body = make('div', box.className)
   body.style.maxHeight = 'none'
-  const file = make('input')
-  file.type = 'file'
-  file.multiple = true
-  file.webkitdirectory = true
-  file.hidden = true
   const open = make('button', add.className)
   open.type = 'button'
   const icon = add.querySelector('svg')?.cloneNode(true)
@@ -149,9 +144,8 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
   }
   extra.append(bar)
   body.append(open)
-  block.append(header, body, file, note, extra)
+  block.append(header, body, note, extra)
   field.append(block)
   refresh()
-  open.onclick = () => file.click()
-  return { file, apply, note }
+  return { open, apply, note }
 }

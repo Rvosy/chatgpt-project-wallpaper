@@ -45,6 +45,7 @@ export function connectDesktop({
     })
   }
   const renderer = bridge(send, root, {
+    client: child.pid,
     settingsFile:
       options.env.CODEX_HOME && join(options.env.CODEX_HOME, '.codex-global-state.sqlite'),
   })

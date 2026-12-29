@@ -194,24 +194,52 @@ function restore() {
 }
 $('project').onchange = restore
 $('cancel').onclick = restore
-$('pick').onclick = () => $('files').click()
-$('files').onchange = async (e) => {
-  const list = Array.from(e.target.files)
-  e.target.value = ''
-  if (!list.length || current === 2) return
+// Resolve only resources requested by the player. FileSystem handles stay
+// local to this preview and are discarded when it closes.
+async function readDirectory(root) {
+  const entries = new Map()
+  async function lookup(dir, name) {
+    if (!entries.has(dir)) {
+      const index = new Map()
+      for await (const item of dir.values()) {
+        const key = item.name.toLowerCase()
+        if (index.has(key)) throw Error('存在同名资源 ' + item.name)
+        index.set(key, item)
+      }
+      entries.set(dir, index)
+    }
+    return entries.get(dir).get(name)
+  }
+  return readSource(root.name, async (path) => {
+    let handle = root
+    for (const part of path.split('/')) {
+      if (handle?.kind !== 'directory') return
+      handle = await lookup(handle, part)
+    }
+    if (handle?.kind === 'file') return handle.getFile()
+  })
+}
+$('pick').onclick = async () => {
+  if (reading || current === 2) return
+  if (!window.showDirectoryPicker) {
+    info('请用支持本地文件夹选择的 Chrome 或 Edge 打开离线预览。', true)
+    return
+  }
   const id = ++seq
   reading = true
   controls()
-  info('正在识别壁纸…')
   try {
-    const s = await detect(list)
+    const folder = await window.showDirectoryPicker({ mode: 'read' })
+    if (id !== seq) return
+    info('正在识别壁纸…')
+    const s = await readDirectory(folder)
     if (id !== seq) return
     draft = { source: s, ...defaults }
     render()
   } catch (err) {
     if (id !== seq) return
     reading = false
-    info(err.message, true)
+    if (err.name !== 'AbortError') info(err.message, true)
     controls()
   }
 }

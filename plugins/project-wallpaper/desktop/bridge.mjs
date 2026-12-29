@@ -1,5 +1,6 @@
 import { readFileSync, watch } from 'node:fs'
 import { library } from './library.mjs'
+import { chooseFolder as nativeFolder } from './picker.mjs'
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8')
 const vendor = (name) => read('../vendor/' + name)
 const modules = ['preact', 'hooks', 'compat'].map((name) => vendor(name + '.umd.js')).join('\n;\n')
@@ -24,10 +25,29 @@ const binding = 'wallpaperLibraryRequest'
 export function desktopPage(url) {
   return /^app:\/\/-\/index\.html(?:[?#]|$)/.test(url)
 }
-export function bridge(send, root, { settingsFile } = {}) {
+export function bridge(send, root, { settingsFile, client, chooseFolder = nativeFolder } = {}) {
   const db = library(root),
     contexts = new Map()
   const registered = new Set()
+  const pickers = new Map()
+  function cancelPicker(sid) {
+    pickers.get(sid)?.abort()
+    pickers.delete(sid)
+  }
+  async function choose(sid, id) {
+    if (pickers.has(sid)) return null
+    const controller = new AbortController()
+    pickers.set(sid, controller)
+    try {
+      return await chooseFolder({
+        client,
+        initial: db.current(id)?.folder,
+        signal: controller.signal,
+      })
+    } finally {
+      if (pickers.get(sid) === controller) pickers.delete(sid)
+    }
+  }
   let watcher, previous
   function watchSettings() {
     if (watcher) return
@@ -74,6 +94,7 @@ export function bridge(send, root, { settingsFile } = {}) {
       { frameId: top.id, worldName },
       sid,
     )
+    cancelPicker(sid)
     contexts.set(sid, contextId)
     const expression = `(()=>{if(!document.body)return false;
    if(!${replace}&&globalThis.wallpaperLab)return true;
@@ -111,19 +132,18 @@ export function bridge(send, root, { settingsFile } = {}) {
         const matches = projects(settingsFile).list.filter((p) => p.name === id)
         value = matches.length === 1 ? matches[0].id : null
       } else if (op === 'save') db.save(id, key, settings)
-      else if (op === 'selected' || op === 'restore') {
-        objectId = (await evaluate('globalThis.wallpaperLab?.requestObject(' + n + ')', false))
-          .result.objectId
-        if (!objectId) throw Error('文件选择已失效。')
-        if (op === 'selected') {
-          const { path } = await send('DOM.getFileInfo', { objectId }, sid)
-          value = db.selected(id, path)
-        } else {
-          const entry = db.restore(id)
-          if (entry) {
-            await send('DOM.setFileInputFiles', { objectId, files: entry.files }, sid)
-            value = entry.info
-          }
+      else if (op === 'choose' || op === 'restore') {
+        const folder = op === 'choose' ? await choose(sid, id) : undefined
+        if (contexts.get(sid) !== contextId) return
+        const entry = folder === null ? null : db.restore(id, folder)
+        if (entry) {
+          objectId = (await evaluate('globalThis.wallpaperLab?.requestObject(' + n + ')', false))
+            .result.objectId
+          if (!objectId) throw Error('文件选择已失效。')
+          // The transfer input belongs to the isolated world and is never attached
+          // to the document, clicked, or submitted with the project form.
+          await send('DOM.setFileInputFiles', { objectId, files: entry.files }, sid)
+          value = entry.info
         }
       }
     } catch (e) {
@@ -144,10 +164,12 @@ export function bridge(send, root, { settingsFile } = {}) {
     watchSettings,
     close() {
       watcher?.close()
+      for (const sid of pickers.keys()) cancelPicker(sid)
       contexts.clear()
       registered.clear()
     },
     detach(sid) {
+      cancelPicker(sid)
       contexts.delete(sid)
       registered.delete(sid)
     },

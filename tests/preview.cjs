@@ -1,6 +1,13 @@
+const fs = require('node:fs')
 const { chromium } = require('playwright-core'),
   path = require('node:path'),
   assert = require('node:assert/strict')
+function sample(name) {
+  const dir = path.resolve('samples', name)
+  return fs
+    .readdirSync(dir)
+    .map((file) => [file, fs.readFileSync(path.join(dir, file)).toString('base64')])
+}
 ;(async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   try {
@@ -13,13 +20,52 @@ const { chromium } = require('playwright-core'),
       if (/^https?:/.test(r.url())) requests.push(r.url())
     })
     await page.goto(pathToFileURL('plugins/project-wallpaper/preview/index.html').href)
-    await page.locator('#files').setInputFiles(path.resolve('samples/Lake-Scene'))
+    assert.equal(await page.locator('input[type=file]').count(), 0)
+    await page.evaluate(
+      (files) => {
+        window.opened = []
+        window.showDirectoryPicker = async ({ mode }) => {
+          if (mode !== 'read') throw Error('unexpected permission')
+          return {
+            name: 'Lake-Scene',
+            kind: 'directory',
+            async *values() {
+              for (const [name, data] of files) {
+                yield {
+                  name,
+                  kind: 'file',
+                  getFile: async () => {
+                    window.opened.push(name)
+                    return new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name)
+                  },
+                }
+              }
+            },
+          }
+        }
+      },
+      [...sample('Lake-Scene'), ['ignored.txt', '']],
+    )
+    await page.locator('#pick').click()
     await page.waitForFunction(
       () =>
         document.querySelector('#fileTitle').innerText.includes('星空') &&
         !document.querySelector('#apply').disabled,
     )
     assert.deepEqual(requests, [])
+    assert.deepEqual(await page.evaluate(() => window.opened.sort()), [
+      'preview.jpg',
+      'project.json',
+      'scene.pkg',
+    ])
+    await page.evaluate(() => {
+      window.showDirectoryPicker = async () => {
+        throw new DOMException('Cancel', 'AbortError')
+      }
+    })
+    await page.click('#pick')
+    assert.match(await page.locator('#fileTitle').innerText(), /星空/)
+    assert.equal(await page.locator('#feedback.warn').count(), 0)
     await page.goto('about:blank')
     await page.setContent(
       `<style>.codex-dialog-overlay{background:rgba(0,0,0,.13)}body{margin:0}main{margin-left:100px;width:850px;height:480px;background:white} [data-app-shell-main-pane]{width:640px;height:480px} .markdown{color:rgb(32,32,32);font: bold 32px monospace}</style><div data-app-action-sidebar-project-id="A" aria-current="page" data-app-action-sidebar-project-label="project-a"></div><div data-app-action-sidebar-project-id="B" data-app-action-sidebar-project-label="project-b"></div><main data-app-shell-main-surface><div data-app-shell-main-pane><div class="markdown">MMMM</div><div style="background:#127534;width:32px;height:32px;margin:180px auto 0"></div><div contenteditable=true></div></div></main>`,
@@ -51,11 +97,22 @@ const { chromium } = require('playwright-core'),
     await launch('a')
     await page.waitForSelector('[data-wallpaper-section]')
     assert.equal(await bg(), 'rgba(0, 0, 0, 0)')
-    const select = () =>
-      page
-        .locator('[data-wallpaper-section] input[type=file]')
-        .setInputFiles(path.resolve('samples/Lake-Video'))
-    await select()
+    assert.equal(await page.locator('input[type=file]').count(), 0)
+    await page.evaluate((files) => {
+      window.wallpaperLibraryRequest = (payload) => {
+        const { op, n } = JSON.parse(payload)
+        if (op !== 'choose') return wallpaperLab.response(n, {})
+        const input = wallpaperLab.requestObject(n)
+        if (input.isConnected) throw Error('files reached the host form')
+        const transfer = new DataTransfer()
+        for (const [name, data] of files) {
+          transfer.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name))
+        }
+        input.files = transfer.files
+        wallpaperLab.response(n, { value: { paths: files.map(([name]) => 'Lake-Video/' + name) } })
+      }
+    }, sample('Lake-Video'))
+    await page.getByText('选择壁纸文件夹').click()
     await page.waitForFunction(() => wallpaperLab.inspect().videoTime > 0)
     const alpha = page.locator('[data-wp-control=alpha]')
     await alpha.fill('100')

@@ -94,6 +94,25 @@ static class Entry
     [STAThread]
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--pick-folder")
+        {
+            try
+            {
+                string selected = WallpaperFolderPicker.Choose(
+                    Convert.ToInt32(Environment.GetEnvironmentVariable("WP_CLIENT")),
+                    Environment.GetEnvironmentVariable("WP_INITIAL"));
+                if (selected != null)
+                    using (var writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)))
+                        writer.Write(selected);
+                return 0;
+            }
+            catch (Exception error)
+            {
+                using (var writer = new StreamWriter(Console.OpenStandardError(), new System.Text.UTF8Encoding(false)))
+                    writer.Write(error.Message);
+                return 1;
+            }
+        }
         bool check = args.Length == 1 && args[0] == "--check";
         try { return Run(check); }
         catch (Exception error)

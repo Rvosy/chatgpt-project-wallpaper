@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  readFileSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  cpSync,
+  symlinkSync,
+} from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { resolve, join } from 'node:path'
 import { currentValues, library } from '../plugins/project-wallpaper/desktop/library.mjs'
@@ -61,6 +69,35 @@ test('拒绝越界资源和不支持的类型', (t) => {
     assert.equal(inspect(root).isError, true)
   }
 })
+test('本地播放只传递选中壁纸的文件，拒绝目录跳转', (t) => {
+  const root = mkdtempSync(resolve('we-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const db = library(root)
+  const folder = join(root, '壁纸 & 01')
+  cpSync(resolve('samples/Lake-Video'), folder, { recursive: true })
+  writeFileSync(join(folder, 'private.txt'), 'private')
+  writeFileSync(join(folder, 'other.mp4'), 'ignored')
+  assert.deepEqual(db.restore('A', folder).info.paths, [
+    '壁纸 & 01/project.json',
+    '壁纸 & 01/lake.mp4',
+    '壁纸 & 01/preview.jpg',
+  ])
+  const write = (file, preview) =>
+    writeFileSync(join(folder, 'project.json'), JSON.stringify({ type: 'video', file, preview }))
+  write('../outside.mp4')
+  assert.throws(() => db.restore('A', folder), /超出/)
+  symlinkSync(resolve('samples/Lake-Video'), join(folder, 'link'), 'junction')
+  write('link/lake.mp4')
+  assert.throws(() => db.restore('A', folder), /超出/)
+  write('lake.mp4', 'link/preview.jpg')
+  assert.throws(() => db.restore('A', folder), /超出/)
+  assert.ok(
+    db
+      .restore('A', resolve('samples/Lake-Loose'))
+      .info.paths.includes('Lake-Loose/materials/sky.tex'),
+  )
+})
+
 test('按工坊编号及活动屏幕导入，保留 false 和 0', () => {
   const folder = 'D:/Steam/steamapps/workshop/content/431960/123'
   const key = folder.replaceAll('/', '\\')

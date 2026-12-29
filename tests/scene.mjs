@@ -64,8 +64,16 @@ try {
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   const c = await page.context().newCDPSession(page)
-  let onUpdate
+  let onUpdate,
+    nextFolder = null,
+    picks = 0
+  const transfers = [],
+    requests = []
+  page.on('request', (r) => {
+    if (/^https?:/.test(r.url())) requests.push(r.url())
+  })
   const send = async (method, args) => {
+    if (method === 'DOM.setFileInputFiles') transfers.push(args.files)
     const r = await c.send(method, args)
     if (
       method === 'Runtime.evaluate' &&
@@ -96,7 +104,14 @@ try {
   } finally {
     settings.close()
   }
-  const b = bridge(send, root, { settingsFile })
+  const b = bridge(send, root, {
+    settingsFile,
+    chooseFolder: async ({ initial }) => {
+      picks++
+      if (db.current('A')) assert.equal(initial, workshop)
+      return nextFolder
+    },
+  })
   b.watchSettings()
   let contextId
   c.on('Runtime.bindingCalled', (r) =>
@@ -156,8 +171,28 @@ try {
   const open = async () => page.getByText('场景属性').click()
   await setup()
   await launch()
-  await page.locator('[data-wallpaper-section] input[type=file]').setInputFiles(workshop)
+  const chooseButton = page.locator('[data-wallpaper-section] button').first()
+  await chooseButton.waitFor()
+  assert.equal(await page.locator('input[type=file]').count(), 0)
+  await chooseButton.click()
+  await page.waitForFunction(
+    () => !document.querySelector('[data-wallpaper-section] button').disabled,
+  )
+  assert.equal(picks, 1)
+  assert.equal(transfers.length, 0)
+  assert.equal((await inspect()).type, null)
+  nextFolder = root
+  await chooseButton.click()
+  await page.getByText(/包含 project.json/).waitFor()
+  assert.equal(transfers.length, 0)
+  nextFolder = workshop
+  await chooseButton.click()
   await wait((s) => s.applied?.brightness === 0.25)
+  assert.deepEqual(transfers, [
+    [project, join(workshop, 'scene.pkg'), join(workshop, 'preview.jpg')],
+  ])
+  assert.equal(db.current('A'), undefined)
+  console.log('Native choice, cancel, invalid directory and limited transfer OK')
   console.log('initial', await inspect())
   const viewport = async () => (await inspect()).canvas
   await wait((s) => s.canvas?.[0] === 440)
@@ -214,6 +249,16 @@ try {
   await launch()
   await wait((s) => s.applied?.brightness === 0.63)
   console.log('restored', await inspect())
+  nextFolder = null
+  const beforeCancel = transfers.length
+  await chooseButton.click()
+  await page.waitForFunction(
+    () => !document.querySelector('[data-wallpaper-section] button').disabled,
+  )
+  assert.equal(picks, 4)
+  assert.equal(transfers.length, beforeCancel)
+  assert.deepEqual((await inspect()).applied, saved)
+  assert.deepEqual(db.current('A').settings.values, saved)
   await page.getByText('重置参数').click()
   await wait((s) => s.applied?.brightness === 0.25)
   await page.evaluate(() => document.querySelector('#modal').remove())
@@ -267,6 +312,7 @@ try {
   console.log('activity view, unassigned thread, live changes and draft preservation OK')
   reload.save('A', null)
   await wait((s) => !s.type && !s.saved)
+  assert.deepEqual(requests, [])
   b.close()
   assert.equal(reload.restore('A'), null)
   assert.deepEqual(reload.selected('A', project).settings.values, saved)

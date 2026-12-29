@@ -1,3 +1,4 @@
+import { playbackFiles } from './inspect.mjs'
 import { homedir } from 'node:os'
 import { join, dirname, basename, relative, sep } from 'node:path'
 import {
@@ -8,7 +9,6 @@ import {
   mkdirSync,
   realpathSync,
   statSync,
-  readdirSync,
 } from 'node:fs'
 
 const record = (o) => o !== null && typeof o === 'object' && !Array.isArray(o)
@@ -147,14 +147,16 @@ export function library(root) {
   }
   const find = (id, projects = readProjects()) => projects.find((p) => p.id === id)
   const sources = new Map()
-  function entry(id, folder) {
+  function entry(id, folder, meta) {
     const saved = find(id)?.items.find((i) => i.folder === folder)
     const key = JSON.stringify([id, folder])
     sources.set(key, { id, folder })
     return {
       key,
       settings: saved?.settings,
-      imported: saved ? undefined : importDefaults(folder, parse(join(folder, 'project.json'))),
+      imported: saved
+        ? undefined
+        : importDefaults(folder, meta ?? parse(join(folder, 'project.json'))),
     }
   }
   return {
@@ -186,21 +188,12 @@ export function library(root) {
         throw Error('项目清单超出壁纸目录。')
       return entry(id, folder)
     },
-    restore(id, folder = find(id)?.current) {
-      if (!folder) return null
-      if (realpathSync(folder) !== folder) throw Error('壁纸目录已移动，请重新选择。')
-      // Hidden Electron windows can cancel directory pickers. Supply regular files
-      // directly and keep their relative paths for unpacked scene assets.
-      const files = [],
-        paths = []
-      for (const item of readdirSync(folder, { recursive: true, withFileTypes: true })) {
-        if (!item.isFile()) continue
-        const path = join(item.parentPath, item.name)
-        files.push(path)
-        paths.push(basename(folder) + '/' + relative(folder, path).split(sep).join('/'))
-      }
-      if (!files.length) throw Error('壁纸目录中没有可读取的文件。')
-      return { folder, files, info: { ...entry(id, folder), paths } }
+    restore(id, chosen) {
+      const path = chosen ?? find(id)?.current
+      if (!path) return null
+      if (!chosen && realpathSync(path) !== path) throw Error('壁纸目录已移动，请重新选择。')
+      const { folder, files, paths, meta } = playbackFiles(path)
+      return { folder, files, info: { ...entry(id, folder, meta), paths } }
     },
     save(id, key, settings) {
       const current = readProjects()

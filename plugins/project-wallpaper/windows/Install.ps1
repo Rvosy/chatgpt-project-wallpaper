@@ -74,7 +74,7 @@ if (!$CheckOnly) {
 [void][IO.Directory]::CreateDirectory($destination)
 $icon = Join-Path $destination 'ChatGPT-Sky.ico'
 Write-WallpaperIcon $icon
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /reference:System.Management.dll /reference:System.Windows.Forms.dll "/win32icon:$icon" "/out:$exe" (Join-Path $PSScriptRoot 'Entry.cs')
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /reference:System.Management.dll /reference:System.Windows.Forms.dll "/win32icon:$icon" "/out:$exe" (Join-Path $PSScriptRoot 'Entry.cs') (Join-Path $plugin 'desktop\FolderPicker.cs')
 if ($LASTEXITCODE -ne 0) { throw '无法编译桌面入口。' }
 foreach ($part in 'desktop','vendor','LICENSE','THIRD-PARTY.txt','plugin.json') {
     Copy-Item -LiteralPath (Join-Path $plugin $part) -Destination $destination -Recurse -Force

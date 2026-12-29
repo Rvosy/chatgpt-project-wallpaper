@@ -161,7 +161,7 @@ function inject() {
     maxBefore,
   })
   form.addEventListener('submit', onSubmit, true)
-  const { file, apply, note } = mountWallpaperSettings({
+  const { open, apply, note } = mountWallpaperSettings({
     id,
     edit,
     assigned,
@@ -177,21 +177,24 @@ function inject() {
     },
   })
   restoreProject(id)
-  file.onchange = async () => {
-    const files = Array.from(file.files)
-    file.value = ''
-    if (!files.length) return
+  open.onclick = async (event) => {
+    if (!event.isTrusted) return
+    open.disabled = true
     try {
-      const source = await detect(files)
-      if (editing !== edit) return
-      const info = await request('selected', id, source.meta)
-      if (editing !== edit) return
+      const state = await readWallpaper(
+        'choose',
+        id,
+        () => editing === edit && edit.block.isConnected,
+      )
+      if (!state) return
       restoring.delete(id)
       errors.delete(id)
-      assigned.set(id, prepare(source, info))
+      assigned.set(id, state)
       apply(true)
     } catch (e) {
-      note.textContent = e.message
+      if (editing === edit) note.textContent = e.message
+    } finally {
+      open.disabled = false
     }
   }
 }

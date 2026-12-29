@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "project-wallpaper",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "检查 Wallpaper Engine 视频与场景壁纸，在本机预览，在原有 ChatGPT 账号和项目中启用壁纸。",
   "author": { "name": "Rvosy", "url": "https://github.com/Rvosy" },
   "license": "MIT",

@@ -2,6 +2,10 @@ const shadePolicy = document.createElement('style')
 shadePolicy.dataset.projectWallpaperOverlay = ''
 shadePolicy.textContent = `
 ${colorStyle}
+[data-wallpaper-active] :is([data-message-author-role], .markdown, [contenteditable=true]) {
+  --wp-edge:var(--color-background-primary,Canvas);
+  text-shadow:0 0 2px var(--wp-edge), 0 1px 2px var(--wp-edge), 0 -1px 2px var(--wp-edge);
+}
 .codex-dialog-overlay:has(+ [role="dialog"] [data-wallpaper-section]){
   background:transparent !important;
   backdrop-filter:none !important;
@@ -19,153 +23,19 @@ shell.style.cssText =
   'position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;border-radius:inherit'
 let main = null,
   key = null,
-  active = null,
   oldStyle = null
-const defaults = { alpha: 47, dim: 0, blur: 0, fit: 'cover', paused: false }
-function stop() {
-  const a = active
-  active = null
-  if (a) {
-    a.scene?.destroy()
-    if (a.video) {
-      a.video.pause()
-      a.video.removeAttribute('src')
-      a.video.load()
-    }
-    if (a.url) URL.revokeObjectURL(a.url)
-  }
-  root.replaceChildren()
-}
-function sync() {
-  const state = assigned.get(key),
-    s = state || defaults,
-    a = active
-  status()
-  if (!a) return
-  a.surface.style.opacity = s.alpha / 100
-  a.mask.style.opacity = s.dim / 100
-  a.surface.style.filter = 'blur(' + s.blur + 'px)'
-  if (a.scene && s.values) {
-    const delta = Object.fromEntries(
-      Object.entries(s.values).filter(([name, value]) => a.applied?.[name] !== value),
-    )
-    if (Object.keys(delta).length) {
-      a.scene.setProperties(delta)
-      a.applied = { ...s.values }
-    }
-  }
-  if (a.fit !== s.fit) {
-    a.scene?.setFit(s.fit)
-    a.fit = s.fit
-  }
-  if (a.media) a.media.style.objectFit = s.fit === 'stretch' ? 'fill' : s.fit
-  const freeze = !main?.offsetWidth || s.paused || !s.alpha || s.dim === 100 || document.hidden
-  if (a.scene && a.scene.paused !== freeze) {
-    if (freeze) a.scene.pause()
-    else a.scene.resume()
-  }
-  if (a.video) {
-    if (freeze) a.video.pause()
-    else if (a.video.paused)
-      a.video.play().catch((e) => {
-        if (e.name !== 'AbortError') failed(a, e)
-      })
-  }
-}
-function failed(a, e) {
-  if (a !== active || a.failed) return
-  a.failed = true
-  const state = assigned.get(key)
-  stop()
-  const reason = (e.message || String(e)).split('（实例已附在')[0]
-  if (state.source.preview) {
-    const b = createLayer()
-    b.url = URL.createObjectURL(state.source.preview)
-    b.media = new Image()
-    b.media.style.cssText = 'width:100%;height:100%;display:block'
-    b.surface.append(b.media)
-    b.media.onerror = () => {
-      if (b === active) {
-        stop()
-        state.error = '预览图不可用。' + reason
-        sync()
-      }
-    }
-    b.media.src = b.url
-    state.error = '仅显示预览图。' + reason
-  } else state.error = '加载失败，' + reason
-  sync()
-}
-function createLayer() {
-  const surface = document.createElement('div'),
-    mask = document.createElement('div')
-  surface.style.cssText = 'position:absolute;inset:0;overflow:hidden'
-  mask.style.cssText = 'position:absolute;inset:0;background:#071123'
-  root.append(surface, mask)
-  return (active = { surface, mask })
-}
-async function show() {
-  stop()
-  const state = assigned.get(key)
-  if (!state) {
-    sync()
-    restoreProject(key)
-    return
-  }
-  const s = state.source,
-    a = createLayer()
-  state.error = ''
-  state.status = '正在加载…'
-  sync()
-  try {
-    if (s.type === 'video') {
-      const v = document.createElement('video')
-      a.video = a.media = v
-      v.style.cssText = 'width:100%;height:100%;display:block'
-      v.muted = v.loop = v.playsInline = true
-      v.onerror = () => failed(a, v.error || Error('视频解码失败'))
-      v.onloadeddata = () => {
-        if (a === active) {
-          state.status = s.info + ' · 静音循环'
-          sync()
-        }
-      }
-      a.surface.append(v)
-      v.src = a.url = URL.createObjectURL(s.file)
-    } else {
-      if (!s.source) throw Error('未找到场景入口')
-      const fit = state.fit,
-        properties = { ...state.values }
-      const scene = await WebWallGL.mount(a.surface, {
-        source: s.source,
-        fit,
-        properties,
-        scriptTrust: 'off',
-        fps: 30,
-        renderDpr: 1,
-        volume: 0,
-        onError(e) {
-          if (a.scene) failed(a, e)
-        },
-      })
-      if (active !== a) {
-        scene.destroy()
-        return
-      }
-      a.scene = scene
-      a.fit = fit
-      a.applied = properties
-      state.status = s.info
-    }
-    sync()
-  } catch (e) {
-    e.instance?.destroy()
-    failed(a, e)
-  }
-}
+const player = createWallpaperPlayer({
+  root,
+  read: () => assigned.get(key),
+  visible: () => main?.offsetWidth && main.offsetHeight,
+  status,
+  restore: () => restoreProject(key),
+})
+const { stop, sync, show } = player
 let editing = null,
   target = null
 function status() {
+  main?.toggleAttribute('data-wallpaper-active', !!player.active && !!assigned.get(key)?.alpha)
   if (editing && editing.id === key && editing.note)
     editing.note.textContent = errors.get(key) || assigned.get(key)?.error || ''
 }
@@ -181,7 +51,7 @@ function track(e) {
 function endEdit() {
   if (!editing) return
   dismissColor?.()
-  const { id, old, block, submitted, dirty, form, onSubmit } = editing
+  const { id, old, block, submitted, dirty, form, onSubmit, pending } = editing
   form.style.overflowY = editing.scrollBefore
   form.style.maxHeight = editing.maxBefore
   delete form.dataset.hasWallpaper
@@ -189,14 +59,47 @@ function endEdit() {
   form.removeEventListener('submit', onSubmit, true)
   block.remove()
   if (!dirty) return
+  const editSource = assigned.get(id)?.source
   if (submitted) {
     persist(id)
   } else {
+    if (pending) {
+      applySaved(pending)
+      return
+    }
     if (old) assigned.set(id, old)
     else assigned.delete(id)
-    if (id === key) show()
+    if (id === key) {
+      if (old && player.active && old.source === editSource) sync()
+      else show()
+    }
   }
 }
+function applySaved(change) {
+  const { id, item } = change
+  if (editing?.id === id && editing.dirty) {
+    editing.pending = change
+    return
+  }
+  restoring.delete(id)
+  errors.delete(id)
+  const state = assigned.get(id)
+  if (item) savedIds.add(id)
+  else savedIds.delete(id)
+  const same = !!item && item.key === state?.handle
+  if (same) assigned.set(id, prepare(state.source, item))
+  else assigned.delete(id)
+  if (editing?.id === id) {
+    editing.old = copyState(assigned.get(id))
+    editing.refresh()
+    if (!same && item) restoreProject(id)
+  }
+  if (key === id) {
+    if (same && player.active) sync()
+    else show()
+  }
+}
+const dialogProjects = new WeakMap()
 function inject() {
   if (editing && !editing.block.isConnected) endEdit()
   if (editing) return
@@ -219,8 +122,19 @@ function inject() {
     matches.length === 1
       ? matches[0]
       : matches.find((r) => r.getAttribute('data-app-action-sidebar-project-id') === target)
-  if (!row) return
-  const id = row.getAttribute('data-app-action-sidebar-project-id')
+  if (!matches.length && name && !dialogProjects.has(field)) {
+    dialogProjects.set(field, null)
+    request('projectByName', name)
+      .then((id) => {
+        if (!disposed && field.isConnected && id) {
+          dialogProjects.set(field, id)
+          inject()
+        }
+      })
+      .catch((e) => console.warn('无法读取本地项目', e.message))
+  }
+  const id = row?.getAttribute('data-app-action-sidebar-project-id') || dialogProjects.get(field)
+  if (!id) return
   const group = box.parentElement,
     block = group.cloneNode(false)
   block.removeAttribute('id')
@@ -247,163 +161,22 @@ function inject() {
     maxBefore,
   })
   form.addEventListener('submit', onSubmit, true)
-  const make = (tag, cls, text) => {
-    const n = document.createElement(tag)
-    n.className = cls || ''
-    if (text) n.textContent = text
-    return n
-  }
-  const header = make('div', group.firstElementChild.className)
-  header.append(make('span', group.querySelector('span')?.className, '项目壁纸'))
-  const body = make('div', box.className)
-  body.style.maxHeight = 'none'
-  const file = make('input')
-  file.type = 'file'
-  file.multiple = true
-  file.webkitdirectory = true
-  file.hidden = true
-  const open = make('button', add.className)
-  open.type = 'button'
-  const icon = add.querySelector('svg')?.cloneNode(true)
-  if (icon) open.append(icon)
-  const label = make('span', 'min-w-0 truncate text-sm text-default')
-  const change = make('span', 'text-sm text-tertiary', '更换')
-  change.style.marginInlineStart = 'auto'
-  open.append(label, change)
-  const note = (edit.note = make('div', 'text-xs text-danger empty:hidden'))
-  note.style.cssText = 'overflow-wrap:anywhere;max-height:3.2em;overflow:auto'
-  const extra = make('div', 'flex flex-col gap-3')
-  const secondary = [...form.querySelectorAll('button[type=button]')].find((b) =>
-    ['取消', 'Cancel'].includes(b.innerText.trim()),
-  )
-  function action(text, fn) {
-    const b = make(
-      'button',
-      secondary?.className || 'text-sm text-default cursor-interaction',
-      text,
-    )
-    b.type = 'button'
-    b.onclick = fn
-    return b
-  }
-  const bar = make('div', 'flex w-full items-center gap-2')
-  const pause = action('暂停', () => {
-    const s = assigned.get(id)
-    s.paused = !s.paused
-    apply()
-  })
-  const reset = action('重置参数', () => {
-    const s = assigned.get(id)
-    Object.assign(s, defaults)
-    s.values = { ...s.initial }
-    apply()
-  })
-  const clear = action('移除壁纸', () => {
-    assigned.delete(id)
-    apply(true)
-  })
-  clear.style.marginInlineStart = 'auto'
-  bar.append(pause, reset, clear)
-  const controls = {}
-  const lines = make('div', 'flex flex-col gap-2')
-  for (const [k, text, max] of [
-    ['alpha', '不透明度', 100],
-    ['dim', '暗化', 100],
-    ['blur', '模糊', 24],
-  ]) {
-    const line = make('label', 'flex items-center justify-between gap-2 text-sm text-default')
-    line.style.minHeight = '31px'
-    const name = make('span', 'shrink-0', text)
-    name.style.minWidth = '65px'
-    const ctl = make(
-      'input',
-      'h-0.5 w-40 cursor-interaction appearance-none rounded-full [&::-webkit-slider-runnable-track]:h-0.5 [&::-webkit-slider-runnable-track]:rounded-full [&::-webkit-slider-thumb]:mt-[-9px] [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:cursor-interaction [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-strong [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:shadow-sm-stronger',
-    )
-    ctl.setAttribute('aria-label', text)
-    ctl.dataset.wpControl = k
-    const v = make('span', 'text-sm text-secondary')
-    v.style.cssText = 'font-variant-numeric:tabular-nums;text-align:right;min-width:48px'
-    ctl.type = 'range'
-    ctl.min = 0
-    ctl.max = max
-    ctl.style.flex = '1'
-    ctl.style.minWidth = '0'
-    line.append(name, ctl, v)
-    lines.append(line)
-    controls[k] = { ctl, v }
-    ctl.oninput = () => {
-      assigned.get(id)[k] = +ctl.value
-      apply()
-    }
-  }
-  const fitRow = make('div', 'flex items-center justify-between gap-2 text-sm text-default')
-  const choices = make('div', 'flex items-center gap-1 rounded-lg bg-secondary p-1')
-  choices.setAttribute('role', 'group')
-  choices.setAttribute('aria-label', '画面适配')
-  choices.style.cssText =
-    'background:var(--color-background-secondary, color-mix(in srgb,currentColor 6%,transparent));padding:3px'
-  for (const [value, text] of [
-    ['cover', '等比铺满'],
-    ['contain', '完整显示'],
-    ['stretch', '拉伸'],
-  ]) {
-    const btn = make(
-      'button',
-      'cursor-interaction rounded-md text-sm px-3 py-1 hover:text-default focus-visible:ring-2 focus-visible:ring-ring',
-      text,
-    )
-    btn.type = 'button'
-    btn.dataset.fit = value
-    btn.onclick = () => {
-      assigned.get(id).fit = value
-      apply()
-    }
-    choices.append(btn)
-  }
-  fitRow.append(make('span', 'text-sm text-default', '画面适配'), choices)
-  const properties = sceneControls({
-    make,
+  const { file, apply, note } = mountWallpaperSettings({
+    id,
+    edit,
+    assigned,
+    field,
+    form,
+    group,
     box,
     add,
-    slider: controls.alpha.ctl,
-    choices,
-    read: () => assigned.get(id),
-    apply,
-  })
-  extra.append(lines, fitRow, properties.wrapper)
-  function refresh() {
-    const state = assigned.get(id)
-    label.textContent = state?.source?.name || '选择壁纸文件夹'
-    change.style.display = state ? '' : 'none'
-    extra.style.display = state ? '' : 'none'
-    note.textContent = errors.get(id) || state?.error || ''
-    properties.refresh(state)
-    pause.textContent = state?.paused ? '继续播放' : '暂停'
-    if (!state) return
-    for (const [k, { ctl, v }] of Object.entries(controls)) {
-      ctl.value = state[k]
-      v.textContent = state[k] + (k === 'blur' ? ' px' : '%')
-      paintSlider(ctl)
-    }
-    for (const b of choices.children) markOption(b, b.dataset.fit === state.fit)
-  }
-  edit.refresh = refresh
-  function apply(reload = false) {
-    edit.dirty = true
-    edit.submitted = false
-    refresh()
-    if (id === key) {
+    changed(reload) {
+      if (id !== key) return
       if (reload) show()
       else sync()
-    }
-  }
-  extra.append(bar)
-  body.append(open)
-  block.append(header, body, file, note, extra)
-  field.append(block)
-  refresh()
+    },
+  })
   restoreProject(id)
-  open.onclick = () => file.click()
   file.onchange = async () => {
     const files = Array.from(file.files)
     file.value = ''
@@ -426,59 +199,135 @@ for (const type of ['pointerdown', 'click', 'contextmenu', 'focusin'])
   document.addEventListener(type, track, true)
 
 function find() {
-  const m = Array.from(document.querySelectorAll('main[data-app-shell-main-surface]')).find(
-    (node) => node.querySelector('[contenteditable=true]'),
+  // During history navigation the outgoing page stays in the DOM for a few frames.
+  const pane = [...document.querySelectorAll('main[data-app-shell-main-surface]')].find(
+    (n) =>
+      !n.closest('[data-app-shell-active-page="false"]') &&
+      n.querySelector('[contenteditable=true]'),
   )
-  if (!m) return {}
+  if (!pane) return {}
+  const m = pane.querySelector('[data-app-shell-main-pane]') || pane
+  const threads = [...document.querySelectorAll('[data-app-action-sidebar-thread-active=true]')]
+  for (const thread of threads) {
+    const id =
+      thread
+        .closest('[data-app-action-sidebar-project-list-id]')
+        ?.getAttribute('data-app-action-sidebar-project-list-id') ||
+      thread.closest(rows)?.getAttribute('data-app-action-sidebar-project-id')
+    if (id) return { m, id }
+  }
+  const composer = m
+    .querySelector('[data-above-composer-conversation-id]')
+    ?.getAttribute('data-above-composer-conversation-id')
+  if (threads.length || composer) {
+    const thread = threads[0]
+    if ((thread?.getAttribute('data-app-action-sidebar-thread-kind') || 'local') !== 'local')
+      return { m }
+    const raw =
+      thread?.getAttribute('data-sidebar-archive-thread-id') ||
+      thread?.getAttribute('data-app-action-sidebar-thread-id') ||
+      composer
+    return { m, threadId: raw?.match(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)?.[0] }
+  }
   const current = [...document.querySelectorAll(rows + '[aria-current=page]')]
   if (current.length === 1)
     return { m, id: current[0].getAttribute('data-app-action-sidebar-project-id') }
-  const thread = document.querySelector('[data-app-action-sidebar-thread-active=true]')
-  const list = thread?.closest('[data-app-action-sidebar-project-list-id]')
-  return { m, id: list?.getAttribute('data-app-action-sidebar-project-list-id') }
+  return { m }
 }
-const sizeObserver = new ResizeObserver(() => {
-  if (active) sync()
+let wasVisible
+const sizeObserver = new ResizeObserver(([entry]) => {
+  const visible = entry.contentRect.width > 0 && entry.contentRect.height > 0
+  if (player.active && visible !== wasVisible) sync()
+  wasVisible = visible
 })
-function unmount() {
+function unmount(reuse = false) {
   sizeObserver.disconnect()
-  stop()
+  wasVisible = undefined
+  if (!reuse) stop()
   shell.remove()
-  if (main && oldStyle !== null) main.style.isolation = oldStyle
+  main?.removeAttribute('data-wallpaper-active')
+  if (main && oldStyle) {
+    main.style.isolation = oldStyle.isolation
+    if (oldStyle.position !== undefined) main.style.position = oldStyle.position
+  }
   main = key = oldStyle = null
 }
-function route() {
+let pendingDetach, lookup
+function route(confirm = false) {
+  cancelAnimationFrame(pendingDetach)
   inject()
-  const { m, id } = find()
+  const { m, id: directId, threadId } = find()
+  if (!threadId) lookup = null
+  else if (lookup?.threadId !== threadId) {
+    const current = (lookup = { threadId })
+    request('project', threadId)
+      .then((id) => {
+        if (disposed || lookup !== current) return
+        current.id = id
+        route()
+      })
+      .catch((e) => {
+        console.warn('无法识别当前项目', e.message)
+        if (!disposed && lookup === current) route(true)
+      })
+    return
+  }
+  const id = directId || lookup?.id
   if (!m || !id) {
-    if (main) unmount()
+    if (main && !confirm && main.isConnected) {
+      pendingDetach = requestAnimationFrame(() => {
+        if (!disposed) route(true)
+      })
+    } else if (main) unmount()
     return
   }
   if (m === main && id === key && shell.isConnected) return
-  unmount()
+  const reuse = key === id && !!player.active
+  unmount(reuse)
   main = m
   key = id
-  oldStyle = m.style.isolation
+  oldStyle = { isolation: m.style.isolation }
+  if (getComputedStyle(m).position === 'static') {
+    oldStyle.position = m.style.position
+    m.style.position = 'relative'
+  }
   m.style.isolation = 'isolate'
   m.prepend(shell)
   sizeObserver.observe(m)
-  show()
+  if (reuse) sync()
+  else show()
 }
 let scheduled = false,
   disposed = false
+const routeNodes = [
+  'main[data-app-shell-main-surface]',
+  '[data-app-shell-main-pane]',
+  '[contenteditable=true]',
+  rows,
+  '[data-app-action-sidebar-thread-active=true]',
+  '[data-above-composer-conversation-id]',
+  '[role=dialog]',
+  'fieldset',
+].join(',')
+function affectsRoute(record) {
+  if (record.type === 'attributes') return true
+  // Ignore normal token streaming, caret and message updates.
+  for (const nodes of [record.addedNodes, record.removedNodes])
+    for (const node of nodes)
+      if (
+        node === shell ||
+        (node.nodeType === 1 && (node.matches(routeNodes) || node.querySelector(routeNodes)))
+      )
+        return true
+  return false
+}
 const observer = new MutationObserver((records) => {
   if (
-    !editing &&
-    records.some((r) =>
-      [...r.addedNodes].some(
-        (n) =>
-          n.nodeType === 1 &&
-          (n.matches('[role=dialog],fieldset') || n.querySelector('[role=dialog] fieldset')),
-      ),
-    )
-  )
-    inject()
-  if (!scheduled) {
+    !scheduled &&
+    ((editing && !editing.block.isConnected) ||
+      (main && !main.isConnected) ||
+      records.some(affectsRoute))
+  ) {
     scheduled = true
     requestAnimationFrame(() => {
       scheduled = false
@@ -492,8 +341,14 @@ observer.observe(document.body, {
   attributes: true,
   attributeFilter: [
     'aria-current',
+    'data-app-shell-active-page',
+    'data-app-action-sidebar-thread-id',
+    'data-sidebar-archive-thread-id',
+    'data-above-composer-conversation-id',
+    'data-app-action-sidebar-thread-kind',
     'data-app-action-sidebar-project-id',
     'data-app-action-sidebar-thread-active',
+    'data-app-action-sidebar-project-list-id',
     'contenteditable',
   ],
 })
@@ -502,8 +357,10 @@ route()
 globalThis.wallpaperLab = {
   requestObject: (n) => requests.get(n)?.object,
   response,
+  applySaved,
   destroy() {
     disposed = true
+    cancelAnimationFrame(pendingDetach)
     observer.disconnect()
     shadePolicy.remove()
     document.removeEventListener('visibilitychange', sync)
@@ -514,8 +371,17 @@ globalThis.wallpaperLab = {
   },
   assigned,
   inspect() {
+    const { active } = player
+    const canvas = active?.surface.querySelector('canvas')
+    const rect = canvas?.getBoundingClientRect()
     return {
       key,
+      canvas: canvas && [
+        canvas.width,
+        canvas.height,
+        Math.round(rect.width),
+        Math.round(rect.height),
+      ],
       saved: savedIds.has(key),
       restoring: restoring.has(key),
       error: errors.get(key) || assigned.get(key)?.error,

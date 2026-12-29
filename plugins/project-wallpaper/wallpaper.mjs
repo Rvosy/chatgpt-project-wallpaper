@@ -1,20 +1,44 @@
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { realpath, stat, readFile } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
-import { execFile, spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
+import { inspect } from './desktop/inspect.mjs'
+import { execFile, fork } from 'node:child_process'
 import { promisify } from 'node:util'
 import { getConfig } from './desktop/config.mjs'
 const { version } = JSON.parse(await readFile(new URL('./plugin.json', import.meta.url)))
+const mac = process.platform === 'darwin'
 const tools = [
   {
-    name: 'launch_wallpaper',
-    title: '启动独立壁纸窗口',
+    name: 'project_wallpaper',
+    title: '项目壁纸',
     description:
-      '仅在用户明确要求启动时运行本机 ChatGPT 独立实例。使用私有调试管道加载项目设置和背景。不会修改正在运行的主窗口。',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      '查看或修改当前 ChatGPT 本地项目的壁纸。仅在用户要求修改时传入文件夹、播放设置或移除选项。省略这些选项可查状态。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: '本地项目名称或 ID，默认使用当前项目' },
+        folder: { type: 'string', description: '直接包含 project.json 的壁纸文件夹绝对路径' },
+        alpha: { type: 'integer', minimum: 0, maximum: 100, description: '不透明度百分比' },
+        fit: { type: 'string', enum: ['cover', 'contain', 'stretch'] },
+        paused: { type: 'boolean' },
+        remove: { type: 'boolean', description: '解除本项目的壁纸绑定，保留源文件' },
+      },
+      additionalProperties: false,
+    },
     annotations: { destructiveHint: false, openWorldHint: false },
   },
+  ...(mac
+    ? [
+        {
+          name: 'launch_wallpaper',
+          title: '在 ChatGPT 主窗口启用项目壁纸',
+          description:
+            '仅在用户明确要求时，用私有调试管道启动使用原账号和项目的 ChatGPT。普通窗口已运行时需先完全退出，再从壁纸启动器打开。',
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+          annotations: { destructiveHint: false, openWorldHint: false },
+        },
+      ]
+    : []),
   {
     name: 'inspect_wallpaper',
     description:
@@ -36,78 +60,32 @@ const tools = [
     annotations: { destructiveHint: false, openWorldHint: false },
   },
 ]
-async function inspect(folder) {
-  if (typeof folder !== 'string' || !isAbsolute(folder)) throw Error('请指定壁纸文件夹的绝对路径。')
-  const root = await realpath(folder)
-  function inside(p) {
-    const s = relative(root, p)
-    if (s === '..' || s.startsWith('..' + sep) || isAbsolute(s))
-      throw Error('资源超出所选壁纸目录。')
-  }
-  async function file(name) {
-    if (typeof name !== 'string' || !name) return null
-    const p = resolve(root, name.replaceAll('\\', '/'))
-    inside(p)
-    try {
-      const actual = await realpath(p)
-      inside(actual)
-      return (await stat(actual)).isFile() ? actual : null
-    } catch (e) {
-      if (e.code === 'ENOENT') return null
-      throw e
-    }
-  }
-  const meta = await file('project.json')
-  if (!meta) throw Error('所选文件夹缺少 project.json')
-  const m = JSON.parse((await readFile(meta, 'utf8')).replace(/^\uFEFF/, '')),
-    type = String(m?.type || '')
-      .trim()
-      .toLowerCase()
-  if (!['video', 'scene'].includes(type)) throw Error('仅支持 Video 和 Scene')
-  const candidates =
-    type === 'scene'
-      ? [
-          m.file,
-          'scene.pkg',
-          'scenes/scene.pkg',
-          'gifscene.pkg',
-          m.file,
-          'scene.json',
-          'scenes/scene.json',
-          'gifscene.json',
-        ]
-      : [m.file]
-  for (const [i, name] of candidates.entries()) {
-    if (typeof name !== 'string' || name.toLowerCase() === 'project.json') continue
-    const kind = type === 'video' ? 'video' : i < 4 ? 'pkg' : 'loose'
-    if (
-      !{ video: /\.(mp4|webm|mov|m4v|avi|wmv|mkv|ogv)$/i, pkg: /\.pkg$/i, loose: /\.json$/i }[
-        kind
-      ].test(name)
-    )
-      continue
-    const entry = await file(name)
-    if (entry)
-      return { type, kind, entry: name, sizeBytes: (await stat(entry)).size, playbackTested: false }
-  }
-  throw Error('未找到可识别的壁纸入口，请检查 project.json 和资源文件。')
-}
 async function invoke({ name, arguments: args }) {
   if (name === 'inspect_wallpaper') return inspect(args?.folder)
-  if (name === 'launch_wallpaper') {
+  if (name === 'project_wallpaper') {
+    const { configure } = await import('./desktop/projects.mjs')
+    return configure(args ?? {})
+  }
+  if (mac && name === 'launch_wallpaper') {
     getConfig()
     const launcher = fileURLToPath(new URL('./desktop/launcher.mjs', import.meta.url))
-    const child = spawn(process.execPath, [launcher], {
-      stdio: 'ignore',
+    const start = fileURLToPath(new URL('Start.command', import.meta.url))
+    const child = fork(launcher, [], {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
       detached: true,
       windowsHide: true,
     })
-    await new Promise((ok, fail) => {
-      child.once('error', fail)
-      child.once('spawn', ok)
-    })
-    child.unref()
-    return '已请求启动独立窗口。在左侧项目菜单打开「本地项目设置」→「项目壁纸」。如果窗口未出现，可直接运行插件目录中的启动脚本查看报错。'
+    try {
+      return await new Promise((ok, fail) => {
+        child.once('error', fail)
+        child.once('exit', (code) => fail(Error('启动器提前退出，退出码 ' + code)))
+        child.once('message', ({ message, error }) => (error ? fail(Error(message)) : ok(message)))
+      })
+    } catch (e) {
+      throw Error(e.message + ' 启动入口：' + start)
+    } finally {
+      child.unref()
+    }
   }
   if (name !== 'open_preview') throw Error('未知工具')
   const p = fileURLToPath(new URL('preview/index.html', import.meta.url))

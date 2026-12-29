@@ -139,10 +139,13 @@ export function importDefaults(folder, meta) {
 }
 export function library(root) {
   const file = join(root, 'wallpapers.json')
-  const db = existsSync(file) ? parse(file) : { version: 1, projects: [] }
-  if (db.version !== 1 || !Array.isArray(db.projects))
-    throw Error('壁纸配置版本不兼容，请保留原文件。')
-  const find = (id) => db.projects.find((p) => p.id === id)
+  function readProjects() {
+    const db = existsSync(file) ? parse(file) : { version: 1, projects: [] }
+    if (db.version !== 1 || !Array.isArray(db.projects))
+      throw Error('壁纸配置版本不兼容，请保留原文件。')
+    return db.projects
+  }
+  const find = (id, projects = readProjects()) => projects.find((p) => p.id === id)
   const sources = new Map()
   function entry(id, folder) {
     const saved = find(id)?.items.find((i) => i.folder === folder)
@@ -155,7 +158,26 @@ export function library(root) {
     }
   }
   return {
-    ids: () => db.projects.filter((p) => p.current).map((p) => p.id),
+    ids: () =>
+      readProjects()
+        .filter((p) => p.current)
+        .map((p) => p.id),
+    snapshot() {
+      const entries = new Map()
+      for (const p of readProjects()) {
+        const item = p.items.find((i) => i.folder === p.current)
+        if (item)
+          entries.set(
+            p.id,
+            JSON.stringify({ key: JSON.stringify([p.id, item.folder]), settings: item.settings }),
+          )
+      }
+      return entries
+    },
+    current(id) {
+      const p = find(id)
+      return p?.items.find((i) => i.folder === p.current)
+    },
     selected(id, path) {
       if (!path || basename(path).toLowerCase() !== 'project.json')
         throw Error('无法定位所选壁纸文件夹。')
@@ -164,8 +186,7 @@ export function library(root) {
         throw Error('项目清单超出壁纸目录。')
       return entry(id, folder)
     },
-    restore(id) {
-      const folder = find(id)?.current
+    restore(id, folder = find(id)?.current) {
       if (!folder) return null
       if (realpathSync(folder) !== folder) throw Error('壁纸目录已移动，请重新选择。')
       // Hidden Electron windows can cancel directory pickers. Supply regular files
@@ -182,7 +203,8 @@ export function library(root) {
       return { folder, files, info: { ...entry(id, folder), paths } }
     },
     save(id, key, settings) {
-      const project = structuredClone(find(id) || { id, items: [] })
+      const current = readProjects()
+      const project = find(id, current) || { id, items: [] }
       if (key !== null) {
         const item = sources.get(key)
         if (!item || item.id !== id) throw Error('请重新选择壁纸。')
@@ -190,12 +212,11 @@ export function library(root) {
         project.items = project.items.filter((i) => i.folder !== item.folder)
         project.items.push({ folder: item.folder, settings })
       } else project.current = null
-      const projects = db.projects.filter((p) => p.id !== id).concat(project)
+      const projects = current.filter((p) => p.id !== id).concat(project)
       mkdirSync(root, { recursive: true, mode: 0o700 })
       const tmp = file + '.' + process.pid + '.tmp'
       writeFileSync(tmp, JSON.stringify({ version: 1, projects }, null, 2), { mode: 0o600 })
       renameSync(tmp, file)
-      db.projects = projects
     },
   }
 }

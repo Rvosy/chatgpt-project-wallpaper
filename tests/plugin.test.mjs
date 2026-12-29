@@ -4,6 +4,8 @@ import { readFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'no
 import { spawnSync } from 'node:child_process'
 import { resolve, join } from 'node:path'
 import { currentValues, library } from '../plugins/project-wallpaper/desktop/library.mjs'
+import { launchOptions } from '../plugins/project-wallpaper/desktop/config.mjs'
+import { bridge } from '../plugins/project-wallpaper/desktop/bridge.mjs'
 const plugin = resolve('plugins/project-wallpaper')
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'))
 function call(method, params) {
@@ -32,7 +34,9 @@ test('插件目录、版本和 stdio 入口一致', () => {
     call('tools/list')
       .tools.map((t) => t.name)
       .sort(),
-    ['inspect_wallpaper', 'launch_wallpaper', 'open_preview'],
+    process.platform === 'darwin'
+      ? ['inspect_wallpaper', 'launch_wallpaper', 'open_preview', 'project_wallpaper']
+      : ['inspect_wallpaper', 'open_preview', 'project_wallpaper'],
   )
 })
 test('识别视频、场景包和散装工程', () => {
@@ -93,4 +97,43 @@ test('重建配置库后恢复副本，不覆盖另一个项目', (t) => {
   const after = library(root)
   assert.equal(after.restore('A').info.settings.values.stars, false)
   assert.equal(after.restore('B'), null)
+})
+
+test('日常启动沿用客户端原有目录，只有测试模式创建单独配置', () => {
+  const root = resolve('wallpaper-data')
+  const env = { CODEX_HOME: resolve('original'), PATH: 'local' }
+  const main = launchOptions(root, false, env)
+  assert.deepEqual(main.args, ['--remote-debugging-pipe'])
+  assert.deepEqual(main.env, { CODEX_HOME: resolve('original'), PATH: 'local' })
+  assert.deepEqual(launchOptions(root, false, {}).env, {})
+  const testRun = launchOptions(root, true, {
+    ...env,
+    CODEX_THREAD_ID: 'current',
+    OPENAI_API_KEY: 'test-only',
+  })
+  assert.equal(testRun.env.CODEX_THREAD_ID, undefined)
+  assert.equal(testRun.env.OPENAI_API_KEY, undefined)
+  assert.equal(testRun.env.CODEX_HOME, join(root, 'codex'))
+  assert.equal(testRun.env.CODEX_ELECTRON_USER_DATA_PATH, join(root, 'profile'))
+  assert.ok(testRun.args.includes('--user-data-dir=' + join(root, 'profile')))
+  assert.equal(env.CODEX_HOME, resolve('original'))
+})
+
+test('只有桌面页面确认加载组件后才报告就绪', async (t) => {
+  const root = mkdtempSync(resolve('we-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  let url = 'https://example.com/'
+  let loaded = false
+  const { load } = bridge(async (method) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'page', url } } }
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 12 }
+    if (method === 'Runtime.evaluate') return { result: { value: loaded } }
+  }, root)
+  assert.ok(!(await load('page')))
+  url = 'app://-/index.html.backup'
+  assert.ok(!(await load('page')))
+  url = 'app://-/index.html?window=main'
+  assert.equal(await load('page'), false)
+  loaded = true
+  assert.equal(await load('page'), true)
 })

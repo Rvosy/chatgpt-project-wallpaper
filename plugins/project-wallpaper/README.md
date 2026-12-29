@@ -1,9 +1,9 @@
 # Project Wallpaper
 
-安装 Node.js 24 和 ChatGPT 桌面端。解压后在本目录运行 `node desktop/launcher.mjs`，或使用 `Start.command`（macOS）和 `Start.cmd`（Windows 实验版）。
+普通插件提供本地壁纸检查和预览。支持按项目保存壁纸绑定。未连接页面的客户端使用原生背景。
 
-在独立窗口打开本地项目，从项目菜单进入「本地项目设置」→「项目壁纸」，选择含有 `project.json` 的单张壁纸文件夹。首次启动可能需要单独配置账号。仅预览可打开 `preview/index.html`。
+桌面背景组件需要在客户端启动时连接私有调试管道。管道具有访问页面内容的权限。请先阅读仓库中的 PRIVACY.md。连接后，从「本地项目设置」进入「编辑项目」，在「源文件夹」下方选择壁纸。保存时写入当前项目，取消时恢复原值。
 
-这是社区预发布版。启动器通过私有调试管道访问独立窗口，请只运行可信版本。退出窗口即可停止。配置保存在 macOS 的 `~/Library/Application Support/ProjectWallpaper` 或 Windows 的 `%LOCALAPPDATA%\ProjectWallpaper`。
+Windows 用户可在本目录运行 `powershell.exe -NoProfile -File .\windows\Install.ps1`。完全退出 ChatGPT 后，双击桌面名为 ChatGPT 的天蓝色图标。原有入口与登录设置保持不变。macOS 用户可在完全退出后双击 `Start.command`。
 
-[安装、示例与兼容性](https://github.com/Rvosy/chatgpt-project-wallpaper) · [隐私说明](https://github.com/Rvosy/chatgpt-project-wallpaper/blob/main/PRIVACY.md)
+仅需离线预览时，打开 preview/index.html。

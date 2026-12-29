@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { change } from '../plugins/project-wallpaper/desktop/projects.mjs'
 import { chromium } from 'playwright-core'
 import * as fs from 'node:fs'
 import { resolve, join } from 'node:path'
@@ -62,12 +64,40 @@ try {
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   const c = await page.context().newCDPSession(page)
+  let onUpdate
   const send = async (method, args) => {
     const r = await c.send(method, args)
+    if (
+      method === 'Runtime.evaluate' &&
+      args.expression.startsWith('globalThis.wallpaperLab?.applySaved(')
+    )
+      onUpdate?.()
     if (method === 'Page.getFrameTree') r.frameTree.frame.url = 'app://-/index.html'
     return r
   }
-  const b = bridge(send, root)
+  const settingsFile = join(root, 'fixture.sqlite')
+  const settings = new DatabaseSync(settingsFile)
+  const pinned = '01234567-0000-0000-0000-000000000002'
+  const missing = '01234567-0000-0000-0000-000000000003'
+  try {
+    settings.exec('create table settings(scope text,key text,value text)')
+    const write = settings.prepare("insert into settings values('global',?,?)")
+    write.run(
+      'local-projects',
+      JSON.stringify({
+        A: { id: 'A', name: 'project-a', rootPaths: ['/a'] },
+        B: { id: 'B', name: 'project-b', rootPaths: ['/b'] },
+      }),
+    )
+    write.run(
+      'thread-project-assignments',
+      JSON.stringify({ [pinned]: { projectKind: 'local', projectId: 'B' } }),
+    )
+  } finally {
+    settings.close()
+  }
+  const b = bridge(send, root, { settingsFile })
+  b.watchSettings()
   let contextId
   c.on('Runtime.bindingCalled', (r) =>
     b.event({ method: 'Runtime.bindingCalled', sessionId: 'test', params: r }).catch(console.error),
@@ -90,7 +120,7 @@ try {
     await page.setContent(
       '<div data-app-action-sidebar-project-id="A" aria-current="page" data-app-action-sidebar-project-label="project-a"></div><main data-app-shell-main-surface style="width:440px;height:280px;position:absolute;z-index:-1"><div contenteditable=true></div></main>',
     )
-    await b.load('test')
+    assert.equal(await b.load('test'), true)
   }
   const launch = async () =>
     page.evaluate(() => {
@@ -129,6 +159,22 @@ try {
   await page.locator('[data-wallpaper-section] input[type=file]').setInputFiles(workshop)
   await wait((s) => s.applied?.brightness === 0.25)
   console.log('initial', await inspect())
+  const viewport = async () => (await inspect()).canvas
+  await wait((s) => s.canvas?.[0] === 440)
+  assert.deepEqual(await viewport(), [440, 280, 440, 280])
+  await page.evaluate(() => {
+    const main = document.querySelector('main')
+    main.style.width = '660px'
+    main.style.height = '420px'
+    return new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    )
+  })
+  const scaled = await viewport()
+  assert.deepEqual(scaled.slice(2), [660, 420])
+  await wait((s) => s.canvas?.[0] === 660)
+  assert.deepEqual(await viewport(), [660, 420, 660, 420])
+  console.log('scene resize: scaled and settled', scaled, await viewport())
   await open()
   await scene('stars').click()
   await scene('brightness').fill('0.63')
@@ -173,7 +219,55 @@ try {
   await page.evaluate(() => document.querySelector('#modal').remove())
   await wait((s) => s.applied?.brightness === 0.63)
   assert.deepEqual((await inspect()).applied, saved)
+  change('B', { folder: resolve('samples/Lake-Video'), alpha: 82 }, root)
+  await page.evaluate(
+    (id) =>
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<div id="pinned" data-app-action-sidebar-thread-active="true" data-app-action-sidebar-thread-id="local:' +
+          id +
+          '"></div>',
+      ),
+    pinned,
+  )
+  await wait((s) => s.key === 'B' && s.videoTime > 0 && s.alpha === '0.82')
+  const videoStart = (await inspect()).videoTime
+  change('B', { alpha: 36 }, root)
+  await wait((s) => s.alpha === '0.36' && s.videoTime >= videoStart)
+  await page
+    .locator('#pinned')
+    .evaluate(
+      (n, id) => n.setAttribute('data-app-action-sidebar-thread-id', 'local:' + id),
+      missing,
+    )
+  await wait((s) => !s.layer && !s.type)
+  await page.locator('#pinned').evaluate((n, id) => {
+    n.remove()
+    const composer = document.createElement('div')
+    composer.setAttribute('data-above-composer-conversation-id', id)
+    document.querySelector('main').append(composer)
+  }, pinned)
+  await wait((s) => s.key === 'B' && s.videoTime > 0 && s.alpha === '0.36')
+  await page.locator('[data-above-composer-conversation-id]').evaluate((n) => n.remove())
+  await wait((s) => s.key === 'A' && s.applied?.brightness === 0.63)
+  await page
+    .locator('[data-app-action-sidebar-project-label]')
+    .evaluate((n) => n.removeAttribute('data-app-action-sidebar-project-label'))
+  await launch()
+  await page.locator('[data-wp-control=alpha]').fill('19')
+  const update = new Promise((resolve) => {
+    onUpdate = resolve
+  })
+  change('A', { alpha: 54 }, root)
+  await update
+  onUpdate = null
+  assert.equal((await inspect()).alpha, '0.19')
+  await page.evaluate(() => document.querySelector('#modal').remove())
+  await wait((s) => s.alpha === '0.54')
+  console.log('activity view, unassigned thread, live changes and draft preservation OK')
   reload.save('A', null)
+  await wait((s) => !s.type && !s.saved)
+  b.close()
   assert.equal(reload.restore('A'), null)
   assert.deepEqual(reload.selected('A', project).settings.values, saved)
   console.log('restore, reset, cancel, detach, reselect OK')

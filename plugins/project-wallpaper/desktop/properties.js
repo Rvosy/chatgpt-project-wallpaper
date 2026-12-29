@@ -1,3 +1,4 @@
+const defaults = { alpha: 47, dim: 0, blur: 0, fit: 'cover', paused: false }
 const requests = new Map(),
   restoring = new Map(),
   errors = new Map()
@@ -117,14 +118,19 @@ function prepare(source, info = {}) {
   }
   return state
 }
+function wallpaperSettings(state) {
+  return (
+    state && {
+      view: Object.fromEntries(Object.keys(defaults).map((k) => [k, state[k]])),
+      initial: state.initial,
+      values: state.values,
+    }
+  )
+}
 function persist(id) {
   const state = assigned.get(id)
   if (state && !state.handle) return
-  const settings = state && {
-    view: Object.fromEntries(Object.keys(defaults).map((k) => [k, state[k]])),
-    initial: state.initial,
-    values: state.values,
-  }
+  const settings = wallpaperSettings(state)
   errors.delete(id)
   if (state) savedIds.add(id)
   else savedIds.delete(id)

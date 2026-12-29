@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, watch } from 'node:fs'
 import { library } from './library.mjs'
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8')
 const vendor = (name) => read('../vendor/' + name)
@@ -16,16 +16,53 @@ export const source = [
   read('detect.js'),
   read('color.js'),
   read('properties.js'),
+  read('editor.js'),
+  read('player.js'),
   read('native-layer.js'),
 ].join('\n;\n')
 const binding = 'wallpaperLibraryRequest'
-export function bridge(send, root) {
+export function desktopPage(url) {
+  return /^app:\/\/-\/index\.html(?:[?#]|$)/.test(url)
+}
+export function bridge(send, root, { settingsFile } = {}) {
   const db = library(root),
     contexts = new Map()
   const registered = new Set()
+  let watcher, previous
+  function watchSettings() {
+    if (watcher) return
+    try {
+      previous = db.snapshot()
+      watcher = watch(root, { persistent: false }, (event, file) => {
+        if (file && file !== 'wallpapers.json') return
+        try {
+          const next = db.snapshot()
+          for (const id of new Set([...previous.keys(), ...next.keys()])) {
+            if (previous.get(id) === next.get(id)) continue
+            const change = JSON.stringify({
+              id,
+              item: next.has(id) ? JSON.parse(next.get(id)) : null,
+            })
+            for (const [sid, contextId] of contexts)
+              send(
+                'Runtime.evaluate',
+                { expression: 'globalThis.wallpaperLab?.applySaved(' + change + ')', contextId },
+                sid,
+              ).catch((e) => console.warn('同步壁纸', e.message))
+          }
+          previous = next
+        } catch (e) {
+          console.warn('读取壁纸更新', e.message)
+        }
+      })
+      watcher.on('error', (e) => console.warn('监听壁纸设置', e.message))
+    } catch (e) {
+      console.warn('监听壁纸设置', e.message)
+    }
+  }
   async function load(sid, replace = false) {
     const top = (await send('Page.getFrameTree', {}, sid)).frameTree.frame
-    if (!top.url.startsWith('app://-/index.html')) return
+    if (!desktopPage(top.url)) return
     const worldName = 'ProjectWallpaper'
     if (!registered.has(sid)) {
       registered.add(sid)
@@ -38,15 +75,18 @@ export function bridge(send, root) {
       sid,
     )
     contexts.set(sid, contextId)
-    const expression = `(()=>{if(!document.body||(!${replace}&&globalThis.wallpaperLab))return;
+    const expression = `(()=>{if(!document.body)return false;
+   if(!${replace}&&globalThis.wallpaperLab)return true;
    const previous=globalThis.wallpaperLab?.assigned
    globalThis.wallpaperLab?.destroy()
    const initialIds=${JSON.stringify(db.ids())};
    ${source}
+   return !!globalThis.wallpaperLab
   })()`
     const r = await send('Runtime.evaluate', { expression, contextId, returnByValue: true }, sid)
     if (r.exceptionDetails)
       throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+    return r.result.value === true
   }
   async function event(r) {
     const sid = r.sessionId
@@ -63,7 +103,14 @@ export function bridge(send, root) {
       send('Runtime.evaluate', { expression, contextId, returnByValue }, sid)
     let value, error, objectId
     try {
-      if (op === 'save') db.save(id, key, settings)
+      if (op === 'project') {
+        const { projects } = await import('./projects.mjs')
+        value = projects(settingsFile, id).active?.id ?? null
+      } else if (op === 'projectByName') {
+        const { projects } = await import('./projects.mjs')
+        const matches = projects(settingsFile).list.filter((p) => p.name === id)
+        value = matches.length === 1 ? matches[0].id : null
+      } else if (op === 'save') db.save(id, key, settings)
       else if (op === 'selected' || op === 'restore') {
         objectId = (await evaluate('globalThis.wallpaperLab?.requestObject(' + n + ')', false))
           .result.objectId
@@ -91,5 +138,18 @@ export function bridge(send, root) {
         'globalThis.wallpaperLab?.response(' + n + ',' + JSON.stringify({ value, error }) + ')',
       )
   }
-  return { load, event }
+  return {
+    load,
+    event,
+    watchSettings,
+    close() {
+      watcher?.close()
+      contexts.clear()
+      registered.clear()
+    },
+    detach(sid) {
+      contexts.delete(sid)
+      registered.delete(sid)
+    },
+  }
 }

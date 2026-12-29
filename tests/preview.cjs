@@ -22,7 +22,7 @@ const { chromium } = require('playwright-core'),
     assert.deepEqual(requests, [])
     await page.goto('about:blank')
     await page.setContent(
-      `<style>.codex-dialog-overlay{background:rgba(0,0,0,.13)}main{isolation:isolate;width:640px;height:480px}</style><div data-app-action-sidebar-project-id="A" aria-current="page" data-app-action-sidebar-project-label="project-a"></div><div data-app-action-sidebar-project-id="B" data-app-action-sidebar-project-label="project-b"></div><main data-app-shell-main-surface><div contenteditable=true></div></main>`,
+      `<style>.codex-dialog-overlay{background:rgba(0,0,0,.13)}body{margin:0}main{margin-left:100px;width:850px;height:480px;background:white} [data-app-shell-main-pane]{width:640px;height:480px} .markdown{color:rgb(32,32,32);font: bold 32px monospace}</style><div data-app-action-sidebar-project-id="A" aria-current="page" data-app-action-sidebar-project-label="project-a"></div><div data-app-action-sidebar-project-id="B" data-app-action-sidebar-project-label="project-b"></div><main data-app-shell-main-surface><div data-app-shell-main-pane><div class="markdown">MMMM</div><div style="background:#127534;width:32px;height:32px;margin:180px auto 0"></div><div contenteditable=true></div></div></main>`,
     )
     const { source: js } = await import('../plugins/project-wallpaper/desktop/bridge.mjs')
     await page.evaluate('(()=>{const previous=null;' + js + '\n})()')
@@ -49,6 +49,7 @@ const { chromium } = require('playwright-core'),
     const bg = () =>
       page.locator('.codex-dialog-overlay').evaluate((n) => getComputedStyle(n).backgroundColor)
     await launch('a')
+    await page.waitForSelector('[data-wallpaper-section]')
     assert.equal(await bg(), 'rgba(0, 0, 0, 0)')
     const select = () =>
       page
@@ -56,7 +57,41 @@ const { chromium } = require('playwright-core'),
         .setInputFiles(path.resolve('samples/Lake-Video'))
     await select()
     await page.waitForFunction(() => wallpaperLab.inspect().videoTime > 0)
-    await page.locator('[data-wp-control=alpha]').fill('64')
+    const alpha = page.locator('[data-wp-control=alpha]')
+    await alpha.fill('100')
+    await page.waitForFunction(() => wallpaperLab.inspect().alpha === '1')
+    const pixels = await page.evaluate(
+      async (data) => {
+        const img = await createImageBitmap(await (await fetch(data)).blob())
+        const canvas = document.createElement('canvas')
+        canvas.width = img.width
+        canvas.height = img.height
+        const ctx = canvas.getContext('2d')
+        ctx.drawImage(img, 0, 0)
+        const rgb = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].slice(0, 3)
+        const letters = ctx.getImageData(100, 0, 80, 36).data
+        let dark = 0
+        for (let i = 0; i < letters.length; i += 4)
+          if (letters[i] === 32 && letters[i + 1] === 32 && letters[i + 2] === 32) dark++
+        return {
+          dark,
+          sidebar: rgb(70, 180),
+          rightPanel: rgb(850, 180),
+          center: rgb(420, 180),
+          edge: rgb(110, 180),
+          foreground: rgb(420, 230),
+        }
+      },
+      'data:image/png;base64,' + (await page.screenshot()).toString('base64'),
+    )
+    assert.ok(pixels.dark > 50)
+    assert.deepEqual(pixels.foreground, [18, 117, 52])
+    assert.deepEqual(pixels.sidebar, [255, 255, 255])
+    assert.deepEqual(pixels.rightPanel, pixels.sidebar)
+    assert.notDeepEqual(pixels.center, pixels.sidebar)
+    assert.notDeepEqual(pixels.edge, pixels.sidebar)
+    console.log('100% opacity foreground and background', pixels)
+    await alpha.fill('64')
     assert.equal(await page.evaluate(() => wallpaperLab.inspect().alpha), '0.64')
     await page.click('[data-fit=contain]')
     await page.click('button[type=submit]')
@@ -67,21 +102,37 @@ const { chromium } = require('playwright-core'),
     await page.evaluate(() => document.querySelector('#modal').remove())
     await page.waitForFunction(() => wallpaperLab.inspect().alpha === '0.64')
     await page.evaluate(() => {
-      let [a, b] = document.querySelectorAll('[data-app-action-sidebar-project-id]')
-      a.removeAttribute('aria-current')
-      b.ariaCurrent = 'page'
+      document.body.insertAdjacentHTML(
+        'beforeend',
+        '<div data-app-action-sidebar-project-list-id="B"><div data-app-action-sidebar-thread-active="true"></div></div>',
+      )
     })
     await page.waitForFunction(
       () => wallpaperLab.inspect().key === 'B' && !wallpaperLab.inspect().type,
     )
     await launch('b')
+    await page.waitForSelector('[data-wallpaper-section]')
     assert.equal(await bg(), 'rgba(0, 0, 0, 0)')
     await page.evaluate(() => document.querySelector('#modal').remove())
     await page.waitForFunction(() => !wallpaperLab.inspect().edit)
     await launch('b', '确认移除项目')
     assert.notEqual(await bg(), 'rgba(0, 0, 0, 0)')
     assert.equal(await page.locator('[data-wallpaper-section]').count(), 0)
+    await page.evaluate(() =>
+      document.querySelector('[data-app-action-sidebar-project-list-id]').remove(),
+    )
+    await page.waitForFunction(
+      () => wallpaperLab.inspect().key === 'A' && wallpaperLab.inspect().videoTime > 0,
+    )
+    await page.evaluate(() =>
+      document.querySelector('main').setAttribute('data-app-shell-active-page', 'false'),
+    )
+    await page.waitForFunction(() => !wallpaperLab.inspect().layer)
     await page.evaluate(() => wallpaperLab.destroy())
+    assert.equal(
+      await page.locator('[data-app-shell-main-pane]').evaluate((n) => n.style.position),
+      '',
+    )
     assert.deepEqual(errors, [])
     console.log(
       'Verified preview, save, cancel, switch, unbound project, confirmation shade, cleanup.',

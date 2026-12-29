@@ -1,0 +1,31 @@
+{
+  "type": "Scene",
+  "file": "scene.json",
+  "title": "薄暮湖畔 · 星空",
+  "preview": "preview.jpg",
+  "general": {
+    "properties": {
+      "stars": {
+        "type": "bool",
+        "value": true,
+        "text": "星光",
+        "order": 1
+      },
+      "brightness": {
+        "type": "slider",
+        "min": 0,
+        "max": 1,
+        "step": 0.01,
+        "text": "星光亮度",
+        "value": 0.85,
+        "order": 2
+      },
+      "tint": {
+        "type": "color",
+        "text": "星光颜色",
+        "value": "1 0.94 0.8",
+        "order": 3
+      }
+    }
+  }
+}

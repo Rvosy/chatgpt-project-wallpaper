@@ -1,0 +1,1 @@
+{"general": {"orthogonalprojection": {"width": 960, "height": 720}, "clearenabled": true, "clearcolor": "0 0 0"}, "objects": [{"id": 1, "name": "Lake", "image": "models/sky.json", "origin": "480 360 0", "size": "960 720", "visible": true}]}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "project-wallpaper",
+  "version": "0.3.0",
+  "description": "检查 Wallpaper Engine 视频与场景壁纸，在本机预览，按需启动带项目壁纸的独立 ChatGPT 桌面窗口。",
+  "author": { "name": "Rvosy", "url": "https://github.com/Rvosy" },
+  "license": "MIT",
+  "homepage": "https://github.com/Rvosy/chatgpt-project-wallpaper",
+  "repository": "https://github.com/Rvosy/chatgpt-project-wallpaper",
+  "keywords": ["wallpaper-engine", "chatgpt", "codex", "desktop"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Project Wallpaper",
+        "shortDescription": "给本地项目设置独立的视频或场景壁纸",
+        "longDescription": "检查本地 Wallpaper Engine 目录，打开离线预览，或手动启动独立的 ChatGPT 壁纸窗口。需要 Node.js 24。macOS 已验证，Windows 实验性支持。",
+        "developerName": "Rvosy",
+        "category": "Productivity",
+        "websiteURL": "https://github.com/Rvosy/chatgpt-project-wallpaper",
+        "privacyPolicyURL": "https://github.com/Rvosy/chatgpt-project-wallpaper/blob/main/PRIVACY.md",
+        "brandColor": "#6556BB",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/icon.png",
+        "defaultPrompt": ["打开本地壁纸预览器", "启动独立的项目壁纸窗口"]
+      }
+    }
+  }
+}

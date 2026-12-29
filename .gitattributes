@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.pkg binary
+*.tex binary
+*.mp4 binary
+*.jpg binary
+*.png binary
+plugins/project-wallpaper/vendor/** -text linguist-vendored
+plugins/project-wallpaper/vendor/*.js -diff -whitespace

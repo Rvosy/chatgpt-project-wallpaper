@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data: blob:; media-src blob:; connect-src blob:; worker-src blob:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>项目壁纸 · 本地预览</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr 346px;
+        background: #111929;
+        color: #162039;
+        font:
+          14px/1.55 'Segoe UI',
+          'Microsoft YaHei UI',
+          'PingFang SC',
+          sans-serif;
+        min-height: 100dvh;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        accent-color: #3958c7;
+      }
+      button,
+      select {
+        border: 0;
+        background: none;
+        padding: 0;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-weight: 500;
+      }
+      button:hover {
+        filter: brightness(0.91);
+      }
+      :focus-visible {
+        outline: 3px solid #88aaff;
+        outline-offset: 4px;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      main {
+        position: relative;
+        overflow: hidden;
+        min-width: 0;
+        color: white;
+        isolation: isolate;
+        background: #101626;
+      }
+      #layer,
+      #shade,
+      .plane {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      #layer {
+        overflow: hidden;
+      }
+      #shade {
+        background: #040815;
+      }
+      .fit {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      header {
+        position: absolute;
+        inset: 24px 26px auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .glass {
+        background: #161c34ab;
+        backdrop-filter: blur(14px);
+        border: 1px solid #ffffff29;
+        border-radius: 12px;
+        padding: 9px 13px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 13px;
+        color: white;
+      }
+      svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+      }
+      select {
+        appearance: none;
+        padding-right: 22px;
+        margin-right: -24px;
+        position: relative;
+        z-index: 1;
+      }
+      option {
+        color: #182033;
+        background: white;
+      }
+      main:has(#dialogue:not([hidden])) .readability {
+        position: absolute;
+        pointer-events: none;
+        inset: 48% 0 0;
+        background: linear-gradient(transparent, #070d24aa);
+      }
+      #dialogue {
+        position: absolute;
+        bottom: 11%;
+        left: 10%;
+        width: 80%;
+        max-width: 640px;
+        font-size: clamp(15px, 1.45vw, 19px);
+        line-height: 1.85;
+        text-shadow: 0 1px 6px #080d23aa;
+      }
+      #dialogue p {
+        margin: 0;
+      }
+      #dialogue strong {
+        display: block;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        margin: 8px 0 4px;
+      }
+      #dialogue .question {
+        margin-left: auto;
+        margin-bottom: 24px;
+        width: max-content;
+        max-width: 100%;
+        padding: 10px 20px;
+        border-radius: 21px;
+        background: #17213ad9;
+        font-size: 0.91em;
+      }
+      #dialogue small {
+        font-size: 12px;
+        opacity: 0.8;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      aside {
+        background: #f8f9fc;
+        display: flex;
+        flex-direction: column;
+        padding: 30px 26px 21px;
+        gap: 24px;
+      }
+      h1 {
+        font-size: 23px;
+        letter-spacing: -0.035em;
+        line-height: 1.4;
+        margin: 0 0 5px;
+      }
+      p {
+        margin: 0;
+      }
+      .muted,
+      footer,
+      #feedback {
+        font-size: 12px;
+        color: #606d83;
+        line-height: 1.7;
+      }
+      #pick,
+      #apply {
+        width: 100%;
+        border-radius: 10px;
+        padding: 12px 8px;
+        font-weight: 600;
+      }
+      #pick {
+        border: 1px solid #cfd6e4;
+        background: white;
+      }
+      #pick svg {
+        color: #485ea8;
+      }
+      #fileTitle {
+        font-size: 16px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      #fileInfo {
+        margin: 3px 0 14px;
+        overflow-wrap: anywhere;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+      #pause {
+        min-width: 58px;
+        font-size: 13px;
+        color: #354cbc;
+      }
+      section {
+        border-top: 1px solid #dee3eb;
+        padding-top: 21px;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0;
+      }
+      #reset,
+      #clear,
+      #sample,
+      #cancel {
+        font-size: 13px;
+        color: #485db2;
+      }
+      label {
+        display: flex;
+        justify-content: space-between;
+        margin: 18px 0 7px;
+        font-size: 13px;
+      }
+      output {
+        font-variant-numeric: tabular-nums;
+        color: #455575;
+      }
+      input[type='range'] {
+        display: block;
+        width: 100%;
+        margin: 0;
+        height: 18px;
+      }
+      #fit {
+        display: flex;
+        gap: 3px;
+        background: #e8ecf3;
+        padding: 3px;
+        border-radius: 9px;
+      }
+      #fit button {
+        flex: 1;
+        font-size: 13px;
+        border-radius: 7px;
+        padding: 7px;
+        color: #566277;
+      }
+      #fit button[aria-pressed='true'] {
+        background: white;
+        box-shadow: 0 1px 4px #14244320;
+        color: #253f9e;
+      }
+      #feedback {
+        overflow-wrap: anywhere;
+        max-height: 115px;
+        overflow: auto;
+        margin: 11px 0 0;
+      }
+      #feedback.warn {
+        color: #934320;
+      }
+      .bottom {
+        margin-top: auto;
+      }
+      #apply {
+        background: #3753be;
+        color: #fff;
+        margin-bottom: 14px;
+      }
+      #apply:disabled {
+        background: #e3e9f9;
+        color: #34498b;
+        opacity: 1;
+      }
+      footer {
+        border-top: 1px solid #dee3eb;
+        padding-top: 15px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 790px) {
+        body {
+          display: block;
+        }
+        main {
+          height: 62dvh;
+          min-height: 385px;
+        }
+        aside {
+          padding: 22px 24px;
+        }
+        header {
+          inset: 16px 14px auto;
+        }
+        .glass {
+          font-size: 12px;
+          padding: 8px;
+        }
+        #dialogue {
+          left: 7%;
+          width: 86%;
+          bottom: 7%;
+        }
+        #dialogue .question {
+          margin-bottom: 14px;
+        }
+        #dialogue strong {
+          margin: 4px 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div id="layer"></div>
+      <div id="shade"></div>
+      <div class="readability"></div>
+      <header>
+        <div class="glass">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+            /></svg
+          ><select id="project" aria-label="切换模拟项目">
+            <option value="0">项目 A · 旅行手记</option>
+            <option value="1">项目 B · 工作笔记</option>
+            <option value="2">未归档对话</option></select
+          ><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+        </div>
+        <button class="glass" id="eye">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12q10-16 20 0Q12 28 2 12Z" />
+            <circle cx="12" cy="12" r="3" /></svg
+          ><span>仅看壁纸</span>
+        </button>
+      </header>
+      <div id="dialogue">
+        <p class="question">日落后，还值得留在湖边吗？</p>
+        <small
+          ><svg viewBox="0 0 24 24">
+            <path d="M11 3q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9Z" />
+            <path d="M19 2v5m-2.5-2.5h5" /></svg
+          >对话示例</small
+        ><strong>再等二十分钟吧。</strong>
+        <p>等山脊只剩剪影，把镜头放低，就能拍到水里的晚霞。</p>
+      </div>
+    </main>
+    <aside>
+      <div>
+        <h1>项目壁纸</h1>
+        <p class="muted">独立预览，切换左上角的项目可对比效果。</p>
+      </div>
+      <section>
+        <div class="row">
+          <div id="fileTitle"></div>
+          <button id="pause">暂停</button>
+        </div>
+        <p class="muted" id="fileInfo"></p>
+        <input id="files" type="file" webkitdirectory multiple hidden />
+        <button id="pick">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2M3 18l3-7h16l-3 8H4Z" /></svg
+          >选择壁纸文件夹
+        </button>
+        <p id="feedback" role="status"></p>
+      </section>
+      <section id="settings">
+        <div class="row">
+          <h2>画面</h2>
+          <button id="reset">重置参数</button>
+        </div>
+        <label for="alpha">壁纸不透明度<output id="alphaOut"></output></label
+        ><input id="alpha" type="range" min="0" max="100" />
+        <label for="dim">暗化<output id="dimOut"></output></label
+        ><input id="dim" type="range" min="0" max="100" />
+        <label for="blur">模糊<output id="blurOut"></output></label
+        ><input id="blur" type="range" min="0" max="24" /> <label>画面适配</label>
+        <div id="fit">
+          <button data-fit="cover">铺满</button><button data-fit="contain">完整</button
+          ><button data-fit="stretch">拉伸</button>
+        </div>
+      </section>
+      <div class="bottom">
+        <button id="apply">应用到当前项目</button>
+        <div class="row">
+          <button id="sample">载入示例</button><button id="cancel">撤销调整</button
+          ><button id="clear">移除壁纸</button>
+        </div>
+      </div>
+      <footer>
+        仅在本页模拟项目绑定。文件留在本机，刷新后清空设置。支持视频、场景包和散装场景。
+      </footer>
+    </aside>
+    <script src="../vendor/webwallgl.global.min.js"></script>
+    <script src="../desktop/detect.js"></script>
+    <script src="art.js"></script>
+    <script src="player.js"></script>
+  </body>
+</html>

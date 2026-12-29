@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+test-results/
+.playwright/
+.DS_Store
+Thumbs.db
+*.log
+.env*
+*.local
+*.pem
+*.key
+.codex/
+.project-wallpaper/
+wallpapers.json
+we-test-*/

@@ -1,0 +1,69 @@
+function normalize(p) {
+  if (typeof p !== 'string') return ''
+  const parts = p
+    .replaceAll('\\', '/')
+    .replace(/^(\.\/)+/, '')
+    .split('/')
+  if (parts.some((s) => !s || s === '..' || s.includes(':'))) return ''
+  return parts.join('/').toLowerCase()
+}
+async function detect(list, paths) {
+  const map = new Map(),
+    folder = (paths?.[0] ?? list[0].webkitRelativePath).split('/')[0]
+  for (const [i, f] of list.entries()) {
+    const p = normalize((paths?.[i] ?? f.webkitRelativePath).slice(folder.length + 1))
+    if (p) {
+      if (map.has(p)) throw Error('存在同名资源 ' + p)
+      map.set(p, f)
+    }
+  }
+  const find = (p) => map.get(normalize(p)),
+    meta = find('project.json')
+  if (!meta) throw Error('请选中直接包含 project.json 的单张壁纸文件夹。')
+  const m = JSON.parse((await meta.text()).replace(/^\uFEFF/, '')),
+    type = String(m?.type || '')
+      .trim()
+      .toLowerCase()
+  if (!['video', 'scene'].includes(type))
+    throw Error('不支持的壁纸类型 ' + (type || '（未填写）') + '。仅支持 Video 和 Scene。')
+  const name = typeof m.title === 'string' && m.title.trim() ? m.title : folder
+  const preview = [m.preview, 'preview.jpg', 'preview.png', 'preview.webp', 'preview.gif']
+    .map(find)
+    .find((f) => f && /\.(png|jpe?g|webp|gif)$/i.test(f.name))
+  const entry = normalize(m.file),
+    file = find(entry),
+    base = { type, name, preview, meta, folder, manifest: m }
+  if (type === 'video') {
+    if (!file || !/\.(mp4|webm|mov|m4v|avi|wmv|mkv|ogv)$/i.test(file.name))
+      throw Error('视频入口缺失或格式不支持 ' + (m.file || '（未填写 file）'))
+    return { ...base, file, info: '视频 · ' + file.name }
+  }
+  const pkg = [entry, 'scene.pkg', 'scenes/scene.pkg', 'gifscene.pkg'].find(
+    (p) => p.endsWith('.pkg') && find(p),
+  )
+  const json = [entry, 'scene.json', 'scenes/scene.json', 'gifscene.json'].find(
+    (p) => p.endsWith('.json') && p !== 'project.json' && find(p),
+  )
+  if (!pkg && !json && !preview) throw Error('缺少场景包、场景 JSON 和预览图。')
+  const project = { ...m, type: 'scene', file: json || entry || 'scene.json' }
+  const source = pkg
+    ? WebWallGL.fileSource(find(pkg), project)
+    : json
+      ? {
+          project: async () => project,
+          scenePkg: async () => {
+            throw Error('未提供 scene.pkg')
+          },
+          sceneDir: async () => ({
+            entry: json,
+            async read(path, signal) {
+              signal?.throwIfAborted()
+              const f = find(path)
+              return f ? new Uint8Array(await f.arrayBuffer()) : null
+            },
+          }),
+        }
+      : null
+  if (source) delete source.key
+  return { ...base, source, info: '场景 · ' + (pkg || json || '缺少入口') }
+}

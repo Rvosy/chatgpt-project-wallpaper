@@ -4,9 +4,26 @@ permissions:
   contents: read
 jobs:
   regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+  installers:
+    needs: regression
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: windows-latest
+            file: Project-Wallpaper-Setup.exe
+          - os: macos-15
+            file: Project-Wallpaper-macOS.dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -17,32 +34,13 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - run: npm test
-      - if: runner.os == 'Linux'
-        run: npm run test:ui
-  installers:
-    needs: regression
-    if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            file: Project-Wallpaper-Setup.exe
-          - os: macos-latest
-            file: Project-Wallpaper-macOS.dmg
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm run package
-      - if: runner.os == 'Windows'
+      - if: github.event_name != 'pull_request'
+        run: npm run package
+      - if: github.event_name != 'pull_request' && runner.os == 'Windows'
         shell: pwsh
         run: ./tests/windows-package.ps1
-      - uses: actions/upload-artifact@v4
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.file }}
           path: dist/${{ matrix.file }}

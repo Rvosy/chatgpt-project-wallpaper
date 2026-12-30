@@ -58,7 +58,7 @@ installed="$mount/Project Wallpaper.app"
 test "$(readlink "$mount/Applications")" = /Applications
 codesign --verify --deep --strict "$installed"
 for file in node ProjectWallpaper; do
-  lipo -verify_arch arm64 x86_64 "$installed/Contents/MacOS/$file"
+  lipo "$installed/Contents/MacOS/$file" -verify_arch arm64 x86_64
 done
 export PROJECT_WALLPAPER_HOME="$build/test user 测试"
 export CHATGPT_PATH=/usr/bin/true

@@ -4,13 +4,13 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'This installation test needs a fresh hosted runner.'
 }
 $root = Join-Path $env:LOCALAPPDATA 'ProjectWallpaper'
-$dir = Join-Path $root 'app'
+$dir = Join-Path $env:LOCALAPPDATA 'Programs\Project Wallpaper'
 $shortcut = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'ChatGPT.lnk'
 $menu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Project Wallpaper\ChatGPT.lnk'
 $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Rvosy.ProjectWallpaper'
 $installer = (Resolve-Path 'dist/Project-Wallpaper-Setup.exe').Path
 $exe = Join-Path $dir 'ProjectWallpaper.exe'
-foreach ($path in $root,$shortcut,$menu,$reg) {
+foreach ($path in $root,$dir,$shortcut,$menu,$reg) {
     if (Test-Path -LiteralPath $path) { throw "Not a fresh machine: $path" }
 }
 # --check tests client discovery and the bridge modules without opening any GUI.
@@ -51,4 +51,14 @@ Invoke-PackageCheck $installer '/S'
 Test-WallpaperEntry $menu
 Invoke-PackageCheck (Join-Path $dir 'Uninstall.exe') '/S'
 if ((Test-Path -LiteralPath $menu) -or $shell.CreateShortcut($shortcut).TargetPath -ne $env:CHATGPT_PATH) { throw 'Shortcut ownership failed' }
-Write-Output 'Windows install, single entry, upgrade, uninstall, name conflict, preserved user settings OK'
+# A 0.6.x shortcut may point to the old manual installation in the data directory.
+$legacy = (New-Item -ItemType Directory -Path (Join-Path $root 'app')).FullName
+[IO.File]::WriteAllText((Join-Path $legacy 'plugin.json'),'{"name":"project-wallpaper","version":"0.6.1"}')
+$old = $shell.CreateShortcut($shortcut)
+$old.TargetPath = Join-Path $legacy 'ProjectWallpaper.exe'
+$old.Save()
+Invoke-PackageCheck $installer '/S'
+Test-WallpaperEntry $shortcut
+if ((Test-Path -LiteralPath $menu) -or $hash -ne (Get-FileHash $config).Hash) { throw 'Legacy upgrade failed' }
+Invoke-PackageCheck (Join-Path $dir 'Uninstall.exe') '/S'
+Write-Output 'Windows install, single entry, upgrade, uninstall, name conflict, legacy migration, preserved settings OK'

@@ -56,7 +56,7 @@ static class Entry
         string dir = AppDomain.CurrentDomain.BaseDirectory;
         string node = Path.Combine(dir, "node.exe");
         if (!Path.IsPathRooted(node) || !File.Exists(node))
-            throw new FileNotFoundException("找不到 Node.js，请重新安装项目壁纸入口。");
+            throw new FileNotFoundException("缺少运行文件，请重新安装项目壁纸。");
         bool first;
         using (var mutex = new Mutex(true, @"Local\Rvosy.ProjectWallpaper.Desktop", out first))
         {
@@ -84,7 +84,9 @@ static class Entry
                 runtime.WaitForExit();
                 if (runtime.ExitCode != 0 && !check)
                     MessageBox.Show("项目壁纸未能连接。请确认已完全退出 ChatGPT。\n日志位置：" +
-                        Path.Combine(Directory.GetParent(dir.TrimEnd('\\')).FullName, "desktop.log"),
+                        Path.Combine(Environment.GetEnvironmentVariable("PROJECT_WALLPAPER_HOME") ??
+                            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProjectWallpaper"),
+                            "desktop.log"),
                         Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return runtime.ExitCode;
             }

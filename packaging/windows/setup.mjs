@@ -18,23 +18,24 @@ function installLinks() {
   const clientRoot = dirname(dirname(app))
   const exe = join(here, 'ProjectWallpaper.exe')
   const store = /^OpenAI\.Codex_.*__([a-z0-9]+)$/i.exec(basename(clientRoot))
-  let legacy = ''
-  if (store) {
-    const path = join(
-      process.env.LOCALAPPDATA,
-      'Packages',
-      'OpenAI.Codex_' + store[1],
-      'LocalCache/Local/ProjectWallpaper',
+  const previous = [root]
+  if (store)
+    previous.push(
+      join(
+        process.env.LOCALAPPDATA,
+        'Packages',
+        'OpenAI.Codex_' + store[1],
+        'LocalCache/Local/ProjectWallpaper',
+      ),
     )
+  let legacy = ''
+  for (const path of previous) {
     const manifest = join(path, 'app/plugin.json')
-    if (
-      existsSync(manifest) &&
-      JSON.parse(readFileSync(manifest, 'utf8')).name === 'project-wallpaper' &&
-      run(exe, ['--legacy', path]).trim() === 'legacy'
-    ) {
-      run(process.execPath, [join(here, 'desktop/migrate.mjs'), path, root])
-      legacy = path
-    }
+    if (!existsSync(manifest) || run(exe, ['--legacy', path]).trim() !== 'legacy') continue
+    if (JSON.parse(readFileSync(manifest, 'utf8').trim()).name !== 'project-wallpaper') continue
+    if (path !== root) run(process.execPath, [join(here, 'desktop/migrate.mjs'), path, root])
+    legacy = path
+    break
   }
   log(run(exe, ['--links', join(clientRoot, 'assets'), legacy]).trim())
 }

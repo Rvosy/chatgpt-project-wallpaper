@@ -7,7 +7,7 @@ ManifestDPIAware true
 !include "x64.nsh"
 !define PRODUCT "Project Wallpaper"
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Rvosy.ProjectWallpaper"
-!define HOME "$LOCALAPPDATA\ProjectWallpaper\app"
+!define HOME "$LOCALAPPDATA\Programs\Project Wallpaper"
 Name "${PRODUCT} ${VERSION}"
 OutFile "${OUTPUT}"
 InstallDir "${HOME}"
@@ -52,7 +52,9 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "需要 64 位 Windows。" /SD IDOK
     Abort
   ${EndIf}
-  !insertmacro CheckRunning
+  ${If} ${FileExists} "$INSTDIR\ProjectWallpaper.exe"
+    !insertmacro CheckRunning
+  ${EndIf}
 FunctionEnd
 
 Function un.onInit
@@ -102,6 +104,9 @@ Section "Uninstall"
   SetOutPath "$TEMP"
   nsExec::ExecToLog '"$INSTDIR\ProjectWallpaper.exe" --unlink'
   Pop $0
+  ${If} $0 != 0
+    MessageBox MB_OK|MB_ICONINFORMATION "无法自动清理快捷方式，请检查桌面上的 ChatGPT 入口。" /SD IDOK
+  ${EndIf}
   RMDir "$SMPROGRAMS\Project Wallpaper"
   !include "${BUILD}\uninstall-files.nsh"
   Delete "$INSTDIR\ChatGPT-Sky.ico"

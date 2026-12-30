@@ -1,11 +1,10 @@
 import { DatabaseSync } from 'node:sqlite'
-import { change } from '../plugins/project-wallpaper/desktop/projects.mjs'
 import { chromium } from 'playwright-core'
 import * as fs from 'node:fs'
 import { resolve, join } from 'node:path'
 import assert from 'node:assert/strict'
-import { bridge } from '../plugins/project-wallpaper/desktop/bridge.mjs'
-import { library, currentValues } from '../plugins/project-wallpaper/desktop/library.mjs'
+import { bridge } from '../desktop/bridge.mjs'
+import { library, currentValues } from '../desktop/library.mjs'
 const root = fs.mkdtempSync(resolve('we-test-')),
   steam = join(root, 'steamapps'),
   workshop = join(steam, 'workshop/content/431960/9999999')
@@ -45,7 +44,7 @@ const config = {
 const write = (data) => fs.writeFileSync(file, JSON.stringify(data))
 write(config)
 const db = library(root)
-assert.deepEqual(db.selected('A', project).imported, original)
+assert.deepEqual(db.restore('A', workshop).info.imported, original)
 assert.deepEqual(
   currentValues(
     { wproperties: { [win]: { Monitor0: { stars: false } } } },
@@ -56,9 +55,9 @@ assert.deepEqual(
 )
 const alt = join(root, 'alt')
 fs.cpSync('samples/Lake-Scene', alt, { recursive: true })
-assert.deepEqual(db.selected('B', join(alt, 'project.json')).imported, {})
+assert.deepEqual(db.restore('B', alt).info.imported, {})
 fs.writeFileSync(join(alt, 'config.json'), JSON.stringify({ brightness: 0, other: 2 }))
-assert.deepEqual(db.selected('B', join(alt, 'project.json')).imported, { brightness: 0 })
+assert.deepEqual(db.restore('B', alt).info.imported, { brightness: 0 })
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const page = await browser.newPage()
@@ -267,8 +266,8 @@ try {
   write({ wproperties: { [win]: { Monitor0: { brightness: 0.17 } } } })
   const reload = library(root)
   assert.deepEqual(reload.restore('A').info.settings.values, saved)
-  assert.deepEqual(reload.selected('B', project).imported, { brightness: 0.17 })
-  assert.deepEqual(reload.selected('A', project).settings.initial, original)
+  assert.deepEqual(reload.restore('B', workshop).info.imported, { brightness: 0.17 })
+  assert.deepEqual(reload.restore('A', workshop).info.settings.initial, original)
   console.log('saved copy, source untouched, independent profiles OK')
   await setup()
   await launch()
@@ -289,7 +288,8 @@ try {
   await page.evaluate(() => document.querySelector('#modal').remove())
   await wait((s) => s.applied?.brightness === 0.63)
   assert.deepEqual((await inspect()).applied, saved)
-  change('B', { folder: resolve('samples/Lake-Video'), alpha: 82 }, root)
+  const video = reload.restore('B', resolve('samples/Lake-Video')).info
+  reload.save('B', video.key, { view: { alpha: 82 } })
   await page.evaluate(
     (id) =>
       document.body.insertAdjacentHTML(
@@ -302,7 +302,7 @@ try {
   )
   await wait((s) => s.key === 'B' && s.videoTime > 0 && s.alpha === '0.82')
   const videoStart = (await inspect()).videoTime
-  change('B', { alpha: 36 }, root)
+  reload.save('B', video.key, { view: { alpha: 36 } })
   await wait((s) => s.alpha === '0.36' && s.videoTime >= videoStart)
   await page
     .locator('#pinned')
@@ -328,7 +328,8 @@ try {
   const update = new Promise((resolve) => {
     onUpdate = resolve
   })
-  change('A', { alpha: 54 }, root)
+  const active = reload.restore('A').info
+  reload.save('A', active.key, { ...active.settings, view: { ...active.settings.view, alpha: 54 } })
   await update
   onUpdate = null
   assert.equal((await inspect()).alpha, '0.19')
@@ -340,7 +341,7 @@ try {
   assert.deepEqual(requests, [])
   b.close()
   assert.equal(reload.restore('A'), null)
-  assert.deepEqual(reload.selected('A', project).settings.values, saved)
+  assert.deepEqual(reload.restore('A', workshop).info.settings.values, saved)
   console.log('restore, reset, cancel, detach, reselect OK')
 } finally {
   await browser.close()

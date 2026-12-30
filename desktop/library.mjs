@@ -1,6 +1,6 @@
-import { playbackFiles } from './inspect.mjs'
+import { playbackFiles } from './files.mjs'
 import { homedir } from 'node:os'
-import { join, dirname, basename, relative, sep } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import {
   existsSync,
   readFileSync,
@@ -186,14 +186,6 @@ export function library(root) {
     current(id) {
       const p = find(id)
       return p?.items.find((i) => i.folder === p.current)
-    },
-    selected(id, path) {
-      if (!path || basename(path).toLowerCase() !== 'project.json')
-        throw Error('无法定位所选壁纸文件夹。')
-      const folder = realpathSync(dirname(path))
-      if (relative(folder, realpathSync(path)).split(sep).length !== 1)
-        throw Error('项目清单超出壁纸目录。')
-      return entry(id, folder)
     },
     restore(id, chosen) {
       const path = chosen ?? find(id)?.current

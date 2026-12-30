@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { chromium } from 'playwright-core'
-import { bridge } from '../plugins/project-wallpaper/desktop/bridge.mjs'
-import { library } from '../plugins/project-wallpaper/desktop/library.mjs'
-import { findCreatedProject } from '../plugins/project-wallpaper/desktop/projects.mjs'
+import { bridge } from '../desktop/bridge.mjs'
+import { library } from '../desktop/library.mjs'
+import { findCreatedProject } from '../desktop/projects.mjs'
 
 const root = mkdtempSync(resolve('we-test-dialogs-'))
 const db = library(root)

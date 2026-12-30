@@ -1,6 +1,6 @@
 import { constants, copyFileSync, existsSync } from 'node:fs'
 import { join, normalize } from 'node:path'
-import { loadProjects, writeProjects } from '../desktop/library.mjs'
+import { loadProjects, writeProjects } from './library.mjs'
 
 // Run only when replacing our own Store-redirected shortcut. Never reactivate a
 // removed wallpaper or let a stale preset replace a user's more recent edits.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { writeProjects, loadProjects } from '../plugins/project-wallpaper/desktop/library.mjs'
+import { writeProjects, loadProjects } from '../desktop/library.mjs'
 
 test('升级合并丢失的项目和副本，保留较新的设置和主动移除状态', (t) => {
   const root = mkdtempSync(resolve('we-test-'))
@@ -25,7 +25,7 @@ test('升级合并丢失的项目和副本，保留较新的设置和主动移�
   writeProjects(dest, [current, { id: 'off', current: null, items: [] }])
   const original = readFileSync(dest)
   const run = () =>
-    execFileSync(process.execPath, ['plugins/project-wallpaper/windows/migrate.mjs', old, live])
+    execFileSync(process.execPath, ['desktop/migrate.mjs', old, live])
   run()
   run()
   assert.deepEqual(loadProjects(source), before)

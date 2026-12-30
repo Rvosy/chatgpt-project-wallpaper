@@ -57,18 +57,6 @@ function manifest(folder) {
 
 const missing = '未找到可识别的壁纸入口，请检查 project.json 和资源文件。'
 
-export function inspect(folder) {
-  const { type, main } = manifest(folder)
-  if (!main) throw Error(missing)
-  return {
-    type,
-    kind: main.kind,
-    entry: main.name,
-    sizeBytes: statSync(main.path).size,
-    playbackTested: false,
-  }
-}
-
 export function playbackFiles(folder) {
   const { root, meta, type, main, first, m } = manifest(folder)
   const preview = first('preview', [

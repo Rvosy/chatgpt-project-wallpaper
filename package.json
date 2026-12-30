@@ -1,16 +1,17 @@
 {
   "name": "chatgpt-project-wallpaper",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=22.14"
   },
   "scripts": {
+    "package": "node packaging/build.mjs",
     "test:desktop": "node tests/desktop.mjs",
-    "test:isolated": "node plugins/project-wallpaper/desktop/launcher.mjs --isolated",
+    "test:isolated": "node desktop/launcher.mjs --isolated",
     "test": "node --test tests/*.test.mjs",
-    "test:ui": "node tests/preview.cjs && node tests/scene.mjs && node tests/dialogs.mjs",
+    "test:ui": "node tests/layer.cjs && node tests/scene.mjs && node tests/dialogs.mjs",
     "check": "npm test && npm run test:ui"
   },
   "devDependencies": {

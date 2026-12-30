@@ -5,9 +5,9 @@ import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
-import { getConfig } from '../plugins/project-wallpaper/desktop/config.mjs'
-import { connectDesktop } from '../plugins/project-wallpaper/desktop/connection.mjs'
-import { library } from '../plugins/project-wallpaper/desktop/library.mjs'
+import { getConfig } from '../desktop/config.mjs'
+import { connectDesktop } from '../desktop/connection.mjs'
+import { library } from '../desktop/library.mjs'
 
 const { app } = getConfig()
 const root = mkdtempSync(join(tmpdir(), 'ProjectWallpaper-test-'))
@@ -16,7 +16,7 @@ for (const [name, alpha] of [
   ['Video', 100],
   ['Scene', 41],
 ]) {
-  const chosen = db.selected(name, resolve('samples/Lake-' + name + '/project.json'))
+  const chosen = db.restore(name, resolve('samples/Lake-' + name)).info
   db.save(name, chosen.key, { view: { alpha } })
 }
 const { promise: ready, resolve: mounted, reject: fail } = Promise.withResolvers()

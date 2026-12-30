@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { library } from './library.mjs'
 import { chooseFolder as nativeFolder } from './picker.mjs'
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8')
-const samples = ['../samples/', '../../../samples/']
-  .map((path) => fileURLToPath(new URL(path, import.meta.url)))
-  .find((dir) => existsSync(join(dir, 'Lake-Video/project.json')))
+const samples = fileURLToPath(new URL('../samples/', import.meta.url))
 const vendor = (name) => read('../vendor/' + name)
 const modules = ['preact', 'hooks', 'compat'].map((name) => vendor(name + '.umd.js')).join('\n;\n')
 // Run the unmodified browser distributions in the isolated world, without
@@ -121,7 +119,7 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
    const previous=globalThis.wallpaperLab?.assigned
    globalThis.wallpaperLab?.destroy()
    const initialAliases=${JSON.stringify(aliases)};
-   const hasSamples=${!!samples};
+   const hasSamples=${existsSync(join(samples, 'Lake-Video/project.json'))};
    const initialIds=${JSON.stringify(db.ids())};
    ${source}
    return !!globalThis.wallpaperLab

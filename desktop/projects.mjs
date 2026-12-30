@@ -1,16 +1,12 @@
 import { DatabaseSync } from 'node:sqlite'
-import { join, normalize, isAbsolute, basename, dirname } from 'node:path'
-import { inspect } from './inspect.mjs'
-import { readFileSync, watch } from 'node:fs'
+import { join, normalize, basename, dirname } from 'node:path'
+import { watch } from 'node:fs'
 import { homedir } from 'node:os'
-import { wallpaperRoot } from './config.mjs'
-import { library } from './library.mjs'
 
 export const settingsFile = join(
   process.env.CODEX_HOME || join(homedir(), '.codex'),
   '.codex-global-state.sqlite',
 )
-export const dataRoot = wallpaperRoot()
 const fold = (p) =>
   normalize(p)
     .replace(/[\\/]$/, '')
@@ -170,66 +166,4 @@ export function projects(file = settingsFile, visibleThread) {
   } finally {
     db.close()
   }
-}
-
-export function findProject({ list, active }, name) {
-  const p = name ? only(list.filter((p) => p.id === name || p.name === name)) : active
-  if (!p) throw Error('无法唯一确定本地项目，请指定项目名称或 ID。')
-  return p
-}
-
-export function change(id, options, root = dataRoot) {
-  const db = library(root)
-  if (options.remove) {
-    db.save(id, null, null)
-    return
-  }
-  if (options.folder && !isAbsolute(options.folder)) throw Error('请使用壁纸文件夹的完整路径。')
-  const item = options.folder
-    ? db.selected(id, join(options.folder, 'project.json'))
-    : db.restore(id)?.info
-  if (!item) throw Error('请先为项目选择壁纸。')
-  const settings = item.settings ?? { initial: item.imported }
-  const view = { ...settings.view }
-  if (options.alpha != null) {
-    if (!Number.isInteger(options.alpha) || options.alpha < 0 || options.alpha > 100)
-      throw Error('不透明度范围为 0 到 100。')
-    view.alpha = options.alpha
-  }
-  if (options.paused != null) view.paused = Boolean(options.paused)
-  if (options.fit != null) view.fit = options.fit
-  db.save(id, item.key, { ...settings, view })
-}
-
-export function connected(root = dataRoot) {
-  try {
-    const { client, host } = JSON.parse(readFileSync(join(root, 'desktop-session.json'), 'utf8'))
-    if (![client, host].every((n) => Number.isSafeInteger(n) && n > 0)) return false
-    process.kill(client, 0)
-    process.kill(host, 0)
-    return true
-  } catch {
-    return false
-  }
-}
-export async function configure({ project, ...options }) {
-  const p = findProject(projects(), project)
-  if (!Object.keys(options).length) {
-    const saved = library(dataRoot).current(p.id)
-    const binding = saved
-      ? ' · 已绑定壁纸，不透明度 ' + (saved.settings?.view?.alpha ?? 47) + '%'
-      : ' · 未绑定壁纸'
-    return (
-      p.name +
-      binding +
-      (connected()
-        ? ' · 桌面背景已连接。'
-        : process.platform === 'win32'
-          ? ' · 桌面背景未连接。请从托盘完全退出，再双击桌面天蓝色的 ChatGPT。'
-          : ' · 桌面背景未连接。请完全退出 ChatGPT 后从壁纸入口打开。')
-    )
-  }
-  if (options.folder) await inspect(options.folder)
-  change(p.id, options)
-  return options.remove ? '已移除 ' + p.name + ' 的壁纸。' : '已保存 ' + p.name + ' 的壁纸设置。'
 }

@@ -3,13 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, cpSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import {
-  change,
-  projects,
-  findProject,
-  resolveProject,
-} from '../plugins/project-wallpaper/desktop/projects.mjs'
-import { library } from '../plugins/project-wallpaper/desktop/library.mjs'
+import { projects, resolveProject } from '../desktop/projects.mjs'
+import { library } from '../desktop/library.mjs'
 
 const rows = {
   'local-projects': {
@@ -32,11 +27,13 @@ test('按根目录和项目 ID 识别，重名或多账号冲突时不猜测', (
       cloud: { id: 'g-p-123', name: 'Sakura', rootPaths: ['/source/cloud'] },
     },
   })
-  assert.equal(findProject(mixed, 'Sakura').id, 'a')
+  assert.deepEqual(
+    mixed.list.map((p) => p.id),
+    ['a'],
+  )
   const state = resolveProject(rows)
-  assert.equal(findProject(state).id, 'a')
-  assert.throws(() => findProject(state, 'Sakura'))
-  assert.equal(findProject(state, 'b').id, 'b')
+  assert.equal(state.active.id, 'a')
+  assert.equal(state.list.length, 2)
   assert.equal(
     resolveProject({
       ...rows,
@@ -71,22 +68,22 @@ test('已有绑定、播放参数、重启、失效路径和移除', (t) => {
   const folder = join(root, 'video')
   cpSync('samples/Lake-Video', folder, { recursive: true })
   const db = library(root)
-  const selected = db.selected('a', join(folder, 'project.json'))
+  const selected = db.restore('a', folder).info
   db.save('a', selected.key, { view: { alpha: 24, fit: 'contain' }, values: { stars: false } })
   assert.equal(db.restore('a').info.settings.view.alpha, 24)
-  change('a', { paused: true }, root)
+  const restored = db.restore('a').info.settings
+  db.save('a', selected.key, { ...restored, view: { ...restored.view, paused: true } })
   assert.equal(db.restore('a').info.settings.values.stars, false)
   assert.equal(db.restore('a').info.settings.view.fit, 'contain')
   assert.equal(db.restore('a').info.settings.view.paused, true)
   assert.equal(db.restore('a').folder, folder)
-  change('b', { folder: resolve('samples/Lake-Scene'), alpha: 12 }, root)
+  db.save('b', db.restore('b', resolve('samples/Lake-Scene')).info.key, { view: { alpha: 12 } })
   assert.equal(db.restore('b').info.settings.view.alpha, 12)
   db.save('a', selected.key, db.restore('a').info.settings)
   assert.equal(library(root).restore('b').info.settings.view.alpha, 12)
-  assert.throws(() => change('a', { alpha: 101 }, root))
   renameSync(folder, folder + '-moved')
   assert.throws(() => db.restore('a'))
-  change('a', { remove: true }, root)
+  db.save('a', null)
   assert.equal(db.restore('a'), null)
   assert.equal(db.restore('b').info.settings.view.alpha, 12)
   assert.ok(readFileSync(join(folder + '-moved', 'lake.mp4')).length)
@@ -123,11 +120,13 @@ test('侧栏和当前对话优先于滞留的工作区，云项目与未分配�
 
 test('其他项目保存视频时，当前场景的渲染状态不变', (t) => {
   const root = temp(t)
-  change('a', { folder: resolve('samples/Lake-Scene') }, root)
-  const previous = library(root).current('a')
-  change('b', { folder: resolve('samples/Lake-Video') }, root)
-  assert.deepEqual(library(root).current('a'), previous)
-  assert.notDeepEqual(library(root).current('b'), previous)
-  change('a', { alpha: 17 }, root)
-  assert.notDeepEqual(library(root).current('a'), previous)
+  const db = library(root)
+  const a = db.restore('a', resolve('samples/Lake-Scene')).info
+  db.save('a', a.key, { view: { alpha: 70 } })
+  const previous = db.current('a')
+  db.save('b', db.restore('b', resolve('samples/Lake-Video')).info.key, { view: { alpha: 25 } })
+  assert.deepEqual(db.current('a'), previous)
+  assert.notDeepEqual(db.current('b'), previous)
+  db.save('a', a.key, { view: { alpha: 17 } })
+  assert.notDeepEqual(db.current('a'), previous)
 })

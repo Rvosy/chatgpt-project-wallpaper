@@ -54,7 +54,7 @@ static class Entry
     static int Run(bool check)
     {
         string dir = AppDomain.CurrentDomain.BaseDirectory;
-        string node = File.ReadAllText(Path.Combine(dir, "node-path.txt")).Trim();
+        string node = Path.Combine(dir, "node.exe");
         if (!Path.IsPathRooted(node) || !File.Exists(node))
             throw new FileNotFoundException("找不到 Node.js，请重新安装项目壁纸入口。");
         bool first;
@@ -113,6 +113,8 @@ static class Entry
                 return 1;
             }
         }
+        if (args.Length > 0 && (args[0] == "--links" || args[0] == "--unlink" || args[0] == "--legacy"))
+            return Links.Execute(args);
         bool check = args.Length == 1 && args[0] == "--check";
         try { return Run(check); }
         catch (Exception error)

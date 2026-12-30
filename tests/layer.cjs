@@ -14,80 +14,11 @@ function sample(name) {
     const page = await browser.newPage(),
       errors = []
     page.on('pageerror', (e) => errors.push(e.message))
-    const { pathToFileURL } = require('node:url')
-    const requests = []
-    page.on('request', (r) => {
-      if (/^https?:/.test(r.url())) requests.push(r.url())
-    })
-    await page.goto(pathToFileURL('plugins/project-wallpaper/preview/index.html').href)
-    assert.equal(await page.locator('input[type=file]').count(), 0)
-    await page.evaluate(
-      (files) => {
-        window.opened = []
-        const mount = WebWallGL.mount
-        WebWallGL.mount = (view, options) => {
-          window.decodeWidth = view.clientWidth
-          window.renderQuality = options.quality
-          return mount(view, options)
-        }
-        window.showDirectoryPicker = async ({ mode }) => {
-          if (mode !== 'read') throw Error('unexpected permission')
-          return {
-            name: 'Lake-Scene',
-            kind: 'directory',
-            async *values() {
-              for (const [name, data] of files) {
-                yield {
-                  name,
-                  kind: 'file',
-                  getFile: async () => {
-                    window.opened.push(name)
-                    return new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name)
-                  },
-                }
-              }
-            },
-          }
-        }
-      },
-      [...sample('Lake-Scene'), ['ignored.txt', '']],
-    )
-    await page.locator('#pick').click()
-    await page.waitForFunction(
-      () =>
-        document.querySelector('#fileTitle').innerText.includes('星空') &&
-        !document.querySelector('#apply').disabled,
-    )
-    assert.deepEqual(requests, [])
-    const quality = await page.evaluate(() => ({
-      decodeWidth: window.decodeWidth,
-      viewport: window.innerWidth,
-      drawWidth: document.querySelector('.plane canvas').width,
-      pane: document.querySelector('.plane').clientWidth,
-      aa: window.renderQuality.antiAliasing,
-    }))
-    assert.ok(quality.decodeWidth >= quality.viewport)
-    assert.ok(quality.decodeWidth > quality.pane)
-    assert.equal(quality.drawWidth, Math.round(quality.pane * 1.5))
-    assert.equal(quality.aa, 'fxaa')
-    assert.deepEqual(await page.evaluate(() => window.opened.sort()), [
-      'preview.jpg',
-      'project.json',
-      'scene.pkg',
-    ])
-    await page.evaluate(() => {
-      window.showDirectoryPicker = async () => {
-        throw new DOMException('Cancel', 'AbortError')
-      }
-    })
-    await page.click('#pick')
-    assert.match(await page.locator('#fileTitle').innerText(), /星空/)
-    assert.equal(await page.locator('#feedback.warn').count(), 0)
     await page.goto('about:blank')
     await page.setContent(
       `<style>.codex-dialog-overlay{background:rgba(0,0,0,.13)}body{margin:0}main{margin-left:100px;width:850px;height:480px;background:white} [data-app-shell-main-pane]{width:640px;height:480px} .markdown{color:rgb(32,32,32);font: bold 32px monospace}</style><div data-app-action-sidebar-project-id="A" aria-current="page" data-app-action-sidebar-project-label="project-a"></div><div data-app-action-sidebar-project-id="B" data-app-action-sidebar-project-label="project-b"></div><main data-app-shell-main-surface><div data-app-shell-main-pane><div class="markdown">MMMM</div><div style="background:#127534;width:32px;height:32px;margin:180px auto 0"></div><div contenteditable=true></div></div></main>`,
     )
-    const { source: js } = await import('../plugins/project-wallpaper/desktop/bridge.mjs')
+    const { source: js } = await import('../desktop/bridge.mjs')
     await page.evaluate('(()=>{const previous=null;' + js + '\n})()')
     const launch = async (name, title = '编辑项目') => {
       await page.evaluate(
@@ -209,7 +140,7 @@ function sample(name) {
     )
     assert.deepEqual(errors, [])
     console.log(
-      'Verified preview, save, cancel, switch, unbound project, confirmation shade, cleanup.',
+      'Verified desktop layer, save, cancel, switch, unbound project, confirmation shade, cleanup.',
     )
   } finally {
     await browser.close()

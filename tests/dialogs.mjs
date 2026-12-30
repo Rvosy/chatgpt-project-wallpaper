@@ -96,7 +96,7 @@ async function close() {
 }
 const waitUntil = async (predicate) => {
   const start = Date.now()
-  while (!predicate()) {
+  while (!(await predicate())) {
     if (Date.now() - start > 5000) throw Error(JSON.stringify({ state: await inspect(), problems }))
     await new Promise((r) => setTimeout(r, 25))
   }
@@ -156,6 +156,17 @@ try {
   await close()
   assert.equal(db.current('B').settings.view.alpha, 39)
   assert.equal((await inspect()).alpha, '0.39')
+  const collapsed =
+    '<section id=folders><h2>Local folders</h2><fieldset><button type=button aria-expanded=false>Source folders · Folder</button></fieldset></section>'
+  await show(settings('Preferences', collapsed), 'data-local-project-id=A')
+  assert.equal(await page.locator('#folders + [data-wallpaper-section]').count(), 1)
+  await button('试用湖景视频').click()
+  await alpha.fill('90')
+  await page.locator('[data-wallpaper-preview]').waitFor()
+  await waitUntil(async () => (await inspect()).inlineVideoTime > 0)
+  assert.equal((await inspect()).alpha, '0.39', 'inactive settings must only preview inline')
+  await close()
+  assert.equal(db.current('A'), undefined)
   for (const html of [
     settings('项目设置', ''),
     settings('确认移除项目'),
@@ -171,6 +182,8 @@ try {
   await show(create)
   await button('试用湖景视频').click()
   await alpha.fill('55')
+  await page.locator('[data-wallpaper-preview]').waitFor()
+  await waitUntil(async () => (await inspect()).inlineVideoTime > 0)
   assert.equal((await inspect()).alpha, '0.39', 'draft cannot change the current project')
   await close()
   assert.deepEqual(db.ids(), ['B'])

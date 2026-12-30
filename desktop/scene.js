@@ -1,6 +1,6 @@
 // WebWallGL 3.5 renders full detail from 1.5x. At smaller ratios it also
 // downsamples the source textures before applying any scene effects.
-async function mountScene(layer, parent, options) {
+async function mountScene(layer, parent, options, inline = false) {
   const density = () => Math.max(1.5, window.devicePixelRatio || 1)
   const renderDpr = density()
   const renderLimit = 4096 // WebWallGL's maximum viewport side, in pixels
@@ -70,8 +70,10 @@ async function mountScene(layer, parent, options) {
   }
   // Texture sizes are chosen once during mount. Size that pass for the
   // available display, then draw only the actual pane.
-  const screenWidth = Math.max(window.innerWidth, screen.availWidth)
-  const screenHeight = Math.max(window.innerHeight, screen.availHeight)
+  const screenWidth = inline ? parent.clientWidth : Math.max(window.innerWidth, screen.availWidth)
+  const screenHeight = inline
+    ? parent.clientHeight
+    : Math.max(window.innerHeight, screen.availHeight)
   const initialScale = Math.min(1, renderLimit / (Math.max(screenWidth, screenHeight) * renderDpr))
   commit(
     Math.max(parent.clientWidth, screenWidth * initialScale),

@@ -35,6 +35,26 @@ function folderFields(form, knownProject) {
       continue
     return { group, box, add: button, title }
   }
+  // The source list can collapse to its heading, removing the add button.
+  for (const group of form.querySelectorAll('section,[data-local-folders]')) {
+    if (group.closest('[data-wallpaper-section]') || group.querySelector('input[type=file]'))
+      continue
+    const title = group.querySelector('h2,h3,legend,[role=heading]')
+    if (
+      group.hasAttribute('data-local-folders') ||
+      (folderHeading.test(textOf(title)) && group.querySelector('fieldset,button[aria-expanded]'))
+    )
+      return { group, title }
+  }
+  for (const toggle of form.querySelectorAll('fieldset button[aria-expanded]')) {
+    if (
+      !toggle.closest('[data-wallpaper-section]') &&
+      folderHeading.test(textOf(toggle).split(/[·•]/)[0].trim())
+    ) {
+      const group = toggle.parentElement.parentElement
+      if (group && group !== form && !group.querySelector('input[type=file]')) return { group }
+    }
+  }
 }
 
 function projectDialog(dialog) {
@@ -46,7 +66,8 @@ function projectDialog(dialog) {
   if (!submit) return
   const title = textOf(dialog.querySelector('h1,h2,[role=heading]'))
   if (/确认|移除|删除|归档|刪除|confirm|delete|remove|archive/i.test(title)) return
-  const direct = [form, dialog]
+  const direct = [form, dialog, form.querySelector('[data-local-project-id]')]
+    .filter(Boolean)
     .map((n) => n.dataset.localProjectId || n.dataset.projectId)
     .find(Boolean)
   if (!name && !direct) return

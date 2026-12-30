@@ -1,4 +1,11 @@
-function createWallpaperPlayer({ root, read, visible, status, restore = () => {} }) {
+function createWallpaperPlayer({
+  inline = false,
+  root,
+  read,
+  visible,
+  status,
+  restore = () => {},
+}) {
   let active = null
   function stop() {
     const a = active
@@ -123,14 +130,19 @@ function createWallpaperPlayer({ root, read, visible, status, restore = () => {}
         if (!s.source) throw Error('未找到场景入口')
         const fit = state.fit,
           properties = { ...state.values }
-        const scene = await mountScene(a, a.surface, {
-          source: s.source,
-          fit,
-          properties,
-          onError(e) {
-            if (a.scene) failed(a, e)
+        const scene = await mountScene(
+          a,
+          a.surface,
+          {
+            source: s.source,
+            fit,
+            properties,
+            onError(e) {
+              if (a.scene) failed(a, e)
+            },
           },
-        })
+          inline,
+        )
         if (active !== a) {
           scene.destroy()
           return

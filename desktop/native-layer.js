@@ -296,7 +296,10 @@ function route(confirm = false) {
       pendingDetach = requestAnimationFrame(() => {
         if (!disposed) route(true)
       })
-    } else if (main) unmount()
+    } else if (main) {
+      unmount()
+      editing?.updatePreview()
+    }
     return
   }
   if (m === main && id === key && shell.isConnected) return
@@ -304,6 +307,7 @@ function route(confirm = false) {
   unmount(reuse)
   main = m
   key = id
+  editing?.updatePreview()
   oldStyle = { isolation: m.style.isolation }
   if (getComputedStyle(m).position === 'static') {
     oldStyle.position = m.style.position
@@ -386,7 +390,11 @@ observer.observe(document.body, {
     'contenteditable',
   ],
 })
-document.addEventListener('visibilitychange', sync)
+function pageVisibility() {
+  sync()
+  editing?.preview?.sync()
+}
+document.addEventListener('visibilitychange', pageVisibility)
 route()
 globalThis.wallpaperLab = {
   requestObject: (n) => requests.get(n)?.object,
@@ -397,7 +405,7 @@ globalThis.wallpaperLab = {
     cancelAnimationFrame(pendingDetach)
     observer.disconnect()
     shadePolicy.remove()
-    document.removeEventListener('visibilitychange', sync)
+    document.removeEventListener('visibilitychange', pageVisibility)
     for (const t of ['pointerdown', 'click', 'contextmenu', 'focusin'])
       document.removeEventListener(t, track, true)
     endEdit()
@@ -423,6 +431,7 @@ globalThis.wallpaperLab = {
       type: active?.scene ? 'scene' : active?.video ? 'video' : null,
       alpha: active?.surface.style.opacity,
       edit: editing?.id,
+      inlineVideoTime: editing?.preview?.active?.video?.currentTime,
       status: assigned.get(key)?.status,
       videoTime: active?.video?.currentTime,
       scenePaused: active?.scene?.paused,

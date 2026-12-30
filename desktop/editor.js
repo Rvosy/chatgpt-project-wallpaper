@@ -83,10 +83,21 @@ function mountWallpaperSettings({ id, edit, assigned, layout, changed }) {
         : 'none'
   }
   const preview = make('div', 'rounded-lg')
-  if (creating) {
-    preview.style.cssText =
-      'position:relative;width:100%;height:clamp(90px,18vh,170px);overflow:hidden;pointer-events:none'
-    edit.preview = createWallpaperPlayer({
+  preview.dataset.wallpaperPreview = ''
+  preview.style.cssText =
+    'position:relative;width:100%;height:clamp(90px,18vh,170px);overflow:hidden;pointer-events:none'
+  let previewSource
+  edit.updatePreview = () => {
+    const state = assigned.get(id)
+    const visible = !!state && id !== key
+    preview.style.display = visible ? '' : 'none'
+    if (!visible) {
+      edit.preview?.stop()
+      previewSource = null
+      return
+    }
+    edit.preview ??= createWallpaperPlayer({
+      inline: true,
       root: preview.attachShadow({ mode: 'closed' }),
       read: () => assigned.get(id),
       visible: () => preview.isConnected && preview.offsetHeight,
@@ -94,6 +105,10 @@ function mountWallpaperSettings({ id, edit, assigned, layout, changed }) {
         note.textContent = assigned.get(id)?.error || ''
       },
     })
+    if (previewSource !== state.source) {
+      previewSource = state.source
+      edit.preview.show()
+    } else edit.preview.sync()
   }
   const bar = make('div', 'flex w-full items-center gap-2')
   const pause = action('暂停', () => {
@@ -184,7 +199,7 @@ function mountWallpaperSettings({ id, edit, assigned, layout, changed }) {
     const state = assigned.get(id)
     label.textContent = state?.source?.name || '选择壁纸文件夹'
     samples.style.display = state || !samples.childElementCount ? 'none' : ''
-    preview.style.display = creating && state ? '' : 'none'
+    edit.updatePreview()
     edit.updateSave()
     change.style.display = state ? '' : 'none'
     extra.style.display = state ? '' : 'none'
@@ -206,10 +221,7 @@ function mountWallpaperSettings({ id, edit, assigned, layout, changed }) {
     confirmation.textContent = ''
     edit.submitted = false
     refresh()
-    if (creating) {
-      if (reload) edit.preview.show()
-      else edit.preview.sync()
-    } else changed(reload)
+    if (!creating) changed(reload)
   }
   extra.append(bar)
   body.append(open)

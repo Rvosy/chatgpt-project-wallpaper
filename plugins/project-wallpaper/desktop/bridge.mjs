@@ -1,7 +1,12 @@
-import { readFileSync, watch } from 'node:fs'
+import { existsSync, readFileSync, watch } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { library } from './library.mjs'
 import { chooseFolder as nativeFolder } from './picker.mjs'
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8')
+const samples = ['../samples/', '../../../samples/']
+  .map((path) => fileURLToPath(new URL(path, import.meta.url)))
+  .find((dir) => existsSync(join(dir, 'Lake-Video/project.json')))
 const vendor = (name) => read('../vendor/' + name)
 const modules = ['preact', 'hooks', 'compat'].map((name) => vendor(name + '.umd.js')).join('\n;\n')
 // Run the unmodified browser distributions in the isolated world, without
@@ -17,6 +22,7 @@ export const source = [
   read('detect.js'),
   read('color.js'),
   read('properties.js'),
+  read('dialog.js'),
   read('editor.js'),
   read('scene.js'),
   read('player.js'),
@@ -31,6 +37,11 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
     contexts = new Map()
   const registered = new Set()
   const pickers = new Map()
+  const creations = new Map()
+  function cancelCreation(sid) {
+    creations.get(sid)?.abort()
+    creations.delete(sid)
+  }
   function cancelPicker(sid) {
     pickers.get(sid)?.abort()
     pickers.delete(sid)
@@ -96,11 +107,21 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
       sid,
     )
     cancelPicker(sid)
+    cancelCreation(sid)
     contexts.set(sid, contextId)
+    let aliases = []
+    try {
+      const { projectAliases } = await import('./projects.mjs')
+      aliases = projectAliases(settingsFile)
+    } catch (e) {
+      console.warn('读取项目关联', e.message)
+    }
     const expression = `(()=>{if(!document.body)return false;
    if(!${replace}&&globalThis.wallpaperLab)return true;
    const previous=globalThis.wallpaperLab?.assigned
    globalThis.wallpaperLab?.destroy()
+   const initialAliases=${JSON.stringify(aliases)};
+   const hasSamples=${!!samples};
    const initialIds=${JSON.stringify(db.ids())};
    ${source}
    return !!globalThis.wallpaperLab
@@ -119,7 +140,7 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
     )
       return
     const { payload, executionContextId: contextId } = r.params
-    const { op, id, n, key, settings } = JSON.parse(payload)
+    const { op, id, n, key, settings, before, name, selected } = JSON.parse(payload)
     if (!Number.isSafeInteger(n) || typeof id !== 'string' || !id) return
     const evaluate = (expression, returnByValue = true) =>
       send('Runtime.evaluate', { expression, contextId, returnByValue }, sid)
@@ -129,12 +150,42 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
         const { projects } = await import('./projects.mjs')
         value = projects(settingsFile, id).active?.id ?? null
       } else if (op === 'projectByName') {
-        const { projects } = await import('./projects.mjs')
-        const matches = projects(settingsFile).list.filter((p) => p.name === id)
+        const { localProjects } = await import('./projects.mjs')
+        const matches = localProjects(settingsFile).filter(
+          (p) => p.name === id || p.chatGptBacking?.projectId === id,
+        )
         value = matches.length === 1 ? matches[0].id : null
+      } else if (op === 'projectIds') {
+        const { localProjects } = await import('./projects.mjs')
+        cancelCreation(sid)
+        value = localProjects(settingsFile).map((p) => p.id)
+      } else if (op === 'create') {
+        const { waitForCreatedProject } = await import('./projects.mjs')
+        cancelCreation(sid)
+        const task = new AbortController()
+        creations.set(sid, task)
+        try {
+          const created = await waitForCreatedProject(
+            settingsFile,
+            before,
+            name,
+            selected,
+            task.signal,
+          )
+          if (!task.signal.aborted && created && !db.current(created.id)) {
+            value = { id: created.id, key: db.adopt(id, key, created.id, settings) }
+          }
+        } finally {
+          if (creations.get(sid) === task) creations.delete(sid)
+        }
       } else if (op === 'save') db.save(id, key, settings)
-      else if (op === 'choose' || op === 'restore') {
-        const folder = op === 'choose' ? await choose(sid, id) : undefined
+      else if (['choose', 'restore', 'sampleScene', 'sampleVideo'].includes(op)) {
+        const folder =
+          op === 'choose'
+            ? await choose(sid, id)
+            : op === 'restore'
+              ? undefined
+              : join(samples, op === 'sampleScene' ? 'Lake-Scene' : 'Lake-Video')
         if (contexts.get(sid) !== contextId) return
         const entry = folder === null ? null : db.restore(id, folder)
         if (entry) {
@@ -166,11 +217,13 @@ export function bridge(send, root, { settingsFile, client, chooseFolder = native
     close() {
       watcher?.close()
       for (const sid of pickers.keys()) cancelPicker(sid)
+      for (const sid of creations.keys()) cancelCreation(sid)
       contexts.clear()
       registered.clear()
     },
     detach(sid) {
       cancelPicker(sid)
+      cancelCreation(sid)
       contexts.delete(sid)
       registered.delete(sid)
     },

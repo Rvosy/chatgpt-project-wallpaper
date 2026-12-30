@@ -41,7 +41,13 @@ function status() {
 }
 function track(e) {
   const row = e.target.closest?.(rows)
-  if (row) target = row.getAttribute('data-app-action-sidebar-project-id')
+  if (row) target = rowId(row)
+  if (
+    editing?.submitted &&
+    (e.type === 'pointerdown' || e.type === 'click') &&
+    !e.target.closest?.('button[type=submit]')
+  )
+    editing.submitted = false
   const menu = e.target.closest?.('[role=menu]')
   if (menu) {
     const owner = document.getElementById(menu.getAttribute('aria-labelledby'))?.closest(rows)
@@ -51,13 +57,23 @@ function track(e) {
 function endEdit() {
   if (!editing) return
   dismissColor?.()
-  const { id, old, block, submitted, dirty, form, onSubmit, pending } = editing
+  const edit = editing
+  const { id, old, block, submitted, dirty, form, onSubmit, pending } = edit
+  edit.preview?.stop()
+  document.removeEventListener('keydown', edit.onKey, true)
   form.style.overflowY = editing.scrollBefore
   form.style.maxHeight = editing.maxBefore
   delete form.dataset.hasWallpaper
   editing = null
   form.removeEventListener('submit', onSubmit, true)
   block.remove()
+  if (edit.creating) {
+    const state = assigned.get(id)
+    assigned.delete(id)
+    if (submitted && state)
+      finishCreation(edit, state).catch((e) => console.error('保存新项目壁纸失败', e.message))
+    return
+  }
   if (!dirty) return
   const editSource = assigned.get(id)?.source
   if (submitted) {
@@ -99,93 +115,90 @@ function applySaved(change) {
     else show()
   }
 }
-const dialogProjects = new WeakMap()
 function inject() {
-  if (editing && !editing.block.isConnected) endEdit()
-  if (editing) return
-  const field = document.querySelector('[role=dialog] form fieldset')
-  if (
-    !field ||
-    !field.querySelector('h2') ||
-    !field.parentElement.querySelector('button[type=submit]')
-  )
+  if (editing && !editing.dialog.isConnected) endEdit()
+  if (editing) {
+    const edit = editing
+    const layout = projectDialog(edit.dialog)
+    if (!layout || layout.form !== edit.form || !!layout.creating !== !!edit.creating) {
+      if (!edit.submitted) {
+        edit.block.remove()
+        edit.preview?.sync()
+      }
+      return
+    }
+    if (edit.dialog.querySelector('[role=alert]') && !layout.submit.disabled) edit.submitted = false
+    const reconnect = !edit.block.isConnected
+    placeSettings(edit.block, layout)
+    edit.updateSave()
+    if (reconnect) edit.preview?.sync()
     return
-  const box = field.querySelector('div[class*="divide-border"]')
-  const add = box?.querySelector('button.w-full')
-  const title = field.querySelector('h2').textContent.trim()
-  if (!add || !['编辑项目', 'Edit project', 'Edit Project', '編輯專案'].includes(title)) return
-  const name = field.querySelector('input')?.value
-  const matches = [...document.querySelectorAll(rows)].filter(
-    (r) => r.getAttribute('data-app-action-sidebar-project-label') === name,
-  )
-  const row =
-    matches.length === 1
-      ? matches[0]
-      : matches.find((r) => r.getAttribute('data-app-action-sidebar-project-id') === target)
-  if (!matches.length && name && !dialogProjects.has(field)) {
-    dialogProjects.set(field, null)
-    request('projectByName', name)
-      .then((id) => {
-        if (!disposed && field.isConnected && id) {
-          dialogProjects.set(field, id)
-          inject()
-        }
-      })
-      .catch((e) => console.warn('无法读取本地项目', e.message))
   }
-  const id = row?.getAttribute('data-app-action-sidebar-project-id') || dialogProjects.get(field)
+  const layout = [...document.querySelectorAll('[role=dialog]')].map(projectDialog).find(Boolean)
+  if (!layout) return
+  const { dialog, form, creating, scroll } = layout
+  const id = projectForDialog(layout, target)
   if (!id) return
-  const group = box.parentElement,
-    block = group.cloneNode(false)
-  block.removeAttribute('id')
+  target = null
+  const block = document.createElement('section')
+  block.className = 'flex flex-col gap-2'
+  if (creating) block.style.marginBlock = '16px 4px'
   block.setAttribute('data-wallpaper-section', '')
-  const form = field.closest('form'),
-    old = assigned.get(id)
   form.dataset.hasWallpaper = ''
-  const scrollBefore = form.style.overflowY,
-    maxBefore = form.style.maxHeight
-  form.style.maxHeight = 'calc(100dvh / var(--codex-window-zoom, 1) - 2.5rem)'
-  form.style.overflowY = 'auto'
-  const onSubmit = () => {
-    if (editing) editing.submitted = true
-  }
   const edit = (editing = {
     id,
-    old: copyState(old),
-    block,
+    dialog,
     form,
-    onSubmit,
+    block,
+    creating,
+    old: copyState(assigned.get(id)),
     dirty: false,
     submitted: false,
-    scrollBefore,
-    maxBefore,
+    scrollBefore: form.style.overflowY,
+    maxBefore: form.style.maxHeight,
+    onSubmit(event) {
+      const layout = projectDialog(dialog)
+      if (
+        !layout ||
+        layout.submit.disabled ||
+        (event.submitter && event.submitter !== layout.submit)
+      )
+        return
+      if (creating) edit.name = layout.name.value.trim()
+      edit.submitted = true
+    },
+    onKey(event) {
+      if (event.key === 'Escape') edit.submitted = false
+    },
   })
-  form.addEventListener('submit', onSubmit, true)
-  const { open, apply, note } = mountWallpaperSettings({
+  if (!scroll) {
+    form.style.maxHeight = 'calc(100dvh / var(--codex-window-zoom, 1) - 2.5rem)'
+    form.style.overflowY = 'auto'
+  }
+  if (creating)
+    edit.before = request('projectIds', id).catch((e) => {
+      console.warn('无法读取本地项目', e.message)
+      return null
+    })
+  form.addEventListener('submit', edit.onSubmit, true)
+  document.addEventListener('keydown', edit.onKey, true)
+  const { open, apply, note, samples } = mountWallpaperSettings({
     id,
     edit,
     assigned,
-    field,
-    form,
-    group,
-    box,
-    add,
+    layout,
     changed(reload) {
       if (id !== key) return
       if (reload) show()
       else sync()
     },
   })
-  restoreProject(id)
-  open.onclick = async (event) => {
-    if (!event.isTrusted) return
+  if (!creating) restoreProject(id)
+  async function choose(event, op) {
+    if (!event.isTrusted || open.disabled) return
     open.disabled = true
     try {
-      const state = await readWallpaper(
-        'choose',
-        id,
-        () => editing === edit && edit.block.isConnected,
-      )
+      const state = await readWallpaper(op, id, () => editing === edit && edit.block.isConnected)
       if (!state) return
       restoring.delete(id)
       errors.delete(id)
@@ -197,6 +210,8 @@ function inject() {
       open.disabled = false
     }
   }
+  open.onclick = (e) => choose(e, 'choose')
+  for (const button of samples.children) button.onclick = (e) => choose(e, button.dataset.sample)
 }
 for (const type of ['pointerdown', 'click', 'contextmenu', 'focusin'])
   document.addEventListener(type, track, true)
@@ -275,7 +290,7 @@ function route(confirm = false) {
       })
     return
   }
-  const id = directId || lookup?.id
+  const id = toLocal(directId) || lookup?.id
   if (!m || !id) {
     if (main && !confirm && main.isConnected) {
       pendingDetach = requestAnimationFrame(() => {
@@ -313,7 +328,16 @@ const routeNodes = [
   'fieldset',
 ].join(',')
 function affectsRoute(record) {
-  if (record.type === 'attributes') return true
+  if (record.target.closest?.('[data-wallpaper-section]')) return false
+  if (record.target.closest?.('[role=dialog]')) return true
+  if (record.type === 'attributes')
+    return (
+      record.attributeName !== 'disabled' &&
+      record.attributeName !== 'aria-disabled' &&
+      record.attributeName !== 'aria-checked' &&
+      record.attributeName !== 'aria-selected' &&
+      record.attributeName !== 'aria-pressed'
+    )
   // Ignore normal token streaming, caret and message updates.
   for (const nodes of [record.addedNodes, record.removedNodes])
     for (const node of nodes)
@@ -327,7 +351,7 @@ function affectsRoute(record) {
 const observer = new MutationObserver((records) => {
   if (
     !scheduled &&
-    ((editing && !editing.block.isConnected) ||
+    ((editing && !editing.dialog.isConnected) ||
       (main && !main.isConnected) ||
       records.some(affectsRoute))
   ) {
@@ -344,6 +368,13 @@ observer.observe(document.body, {
   attributes: true,
   attributeFilter: [
     'aria-current',
+    'disabled',
+    'aria-disabled',
+    'aria-selected',
+    'aria-checked',
+    'aria-pressed',
+    'data-project-type',
+    'data-app-action-sidebar-project-label',
     'data-app-shell-active-page',
     'data-app-action-sidebar-thread-id',
     'data-sidebar-archive-thread-id',

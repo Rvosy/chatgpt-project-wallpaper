@@ -1,4 +1,12 @@
-function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, add, changed }) {
+function mountWallpaperSettings({ id, edit, assigned, layout, changed }) {
+  const { form, title, creating } = layout
+  const box = layout.box?.className.includes('divide-border')
+    ? layout.box
+    : { className: 'overflow-hidden rounded-xl border border-border' }
+  const add = layout.add?.classList.contains('w-full')
+    ? layout.add
+    : { className: 'flex w-full items-center gap-2 p-3 text-sm text-default hover:bg-secondary' }
+
   const block = edit.block
   const make = (tag, cls, text) => {
     const n = document.createElement(tag)
@@ -6,13 +14,13 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
     if (text) n.textContent = text
     return n
   }
-  const header = make('div', group.firstElementChild.className)
-  header.append(make('span', group.querySelector('span')?.className, '项目壁纸'))
+  const header = make('div', 'flex items-center justify-between gap-2')
+  header.append(make('span', title?.className || 'text-sm font-medium text-default', '项目壁纸'))
   const body = make('div', box.className)
   body.style.maxHeight = 'none'
   const open = make('button', add.className)
   open.type = 'button'
-  const icon = add.querySelector('svg')?.cloneNode(true)
+  const icon = add.querySelector?.('svg')?.cloneNode(true)
   if (icon) open.append(icon)
   const label = make('span', 'min-w-0 truncate text-sm text-default')
   const change = make('span', 'text-sm text-tertiary', '更换')
@@ -33,6 +41,59 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
     b.type = 'button'
     b.onclick = fn
     return b
+  }
+  const samples = make('div', 'flex items-center gap-3 text-sm text-secondary')
+  if (typeof hasSamples !== 'undefined' && hasSamples) {
+    for (const [op, name] of [
+      ['sampleScene', '试用湖景场景'],
+      ['sampleVideo', '试用湖景视频'],
+    ]) {
+      const button = action(name)
+      button.dataset.sample = op
+      samples.append(button)
+    }
+  }
+  const save = action('保存壁纸', async (event) => {
+    if (!event.isTrusted || saving) return
+    saving = true
+    save.disabled = true
+    const saved = copyState(assigned.get(id))
+    const revision = edit.revision
+    const ok = await persist(id)
+    saving = false
+    save.disabled = false
+    if (ok && editing === edit) {
+      edit.old = saved
+      edit.pending = null
+      edit.dirty = revision !== edit.revision
+      edit.updateSave()
+      if (!edit.dirty) confirmation.textContent = '已保存'
+    }
+  })
+  let saving = false
+  const confirmation = make('span', 'text-xs text-secondary empty:hidden')
+  confirmation.setAttribute('role', 'status')
+  edit.updateSave = () => {
+    const submit = form.querySelector('button[type=submit]')
+    save.style.display =
+      !creating &&
+      edit.dirty &&
+      (submit?.disabled || submit?.getAttribute('aria-disabled') === 'true')
+        ? ''
+        : 'none'
+  }
+  const preview = make('div', 'rounded-lg')
+  if (creating) {
+    preview.style.cssText =
+      'position:relative;width:100%;height:clamp(90px,18vh,170px);overflow:hidden;pointer-events:none'
+    edit.preview = createWallpaperPlayer({
+      root: preview.attachShadow({ mode: 'closed' }),
+      read: () => assigned.get(id),
+      visible: () => preview.isConnected && preview.offsetHeight,
+      status: () => {
+        note.textContent = assigned.get(id)?.error || ''
+      },
+    })
   }
   const bar = make('div', 'flex w-full items-center gap-2')
   const pause = action('暂停', () => {
@@ -122,6 +183,9 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
   function refresh() {
     const state = assigned.get(id)
     label.textContent = state?.source?.name || '选择壁纸文件夹'
+    samples.style.display = state || !samples.childElementCount ? 'none' : ''
+    preview.style.display = creating && state ? '' : 'none'
+    edit.updateSave()
     change.style.display = state ? '' : 'none'
     extra.style.display = state ? '' : 'none'
     note.textContent = errors.get(id) || state?.error || ''
@@ -138,14 +202,24 @@ function mountWallpaperSettings({ id, edit, assigned, field, form, group, box, a
   edit.refresh = refresh
   function apply(reload = false) {
     edit.dirty = true
+    edit.revision = (edit.revision || 0) + 1
+    confirmation.textContent = ''
     edit.submitted = false
     refresh()
-    changed(reload)
+    if (creating) {
+      if (reload) edit.preview.show()
+      else edit.preview.sync()
+    } else changed(reload)
   }
   extra.append(bar)
   body.append(open)
-  block.append(header, body, note, extra)
-  field.append(block)
+  block.append(header, body, samples, note, preview, extra)
+  if (!creating) {
+    block.append(save, confirmation)
+    save.style.alignSelf = 'flex-end'
+    confirmation.style.alignSelf = 'flex-end'
+  }
+  placeSettings(block, layout)
   refresh()
-  return { open, apply, note }
+  return { open, apply, note, samples }
 }

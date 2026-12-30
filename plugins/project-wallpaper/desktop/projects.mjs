@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
-import { join, normalize, isAbsolute } from 'node:path'
+import { join, normalize, isAbsolute, basename, dirname } from 'node:path'
 import { inspect } from './inspect.mjs'
-import { readFileSync } from 'node:fs'
+import { readFileSync, watch } from 'node:fs'
 import { homedir } from 'node:os'
 import { wallpaperRoot } from './config.mjs'
 import { library } from './library.mjs'
@@ -17,10 +17,88 @@ const fold = (p) =>
     .toLowerCase()
 const only = (rows) => (rows.length === 1 ? rows[0] : undefined)
 
-export function resolveProject(rows, visibleThread) {
-  const list = Object.values(rows['local-projects'] || {}).filter(
+function localList(rows) {
+  return Object.values(rows['local-projects'] || {}).filter(
     (p) => p?.id && !p.id.startsWith('g-p-') && p.name && Array.isArray(p.rootPaths),
   )
+}
+
+// Dialogs only need identities. Avoid reading the thread history on each update.
+export function localProjects(file = settingsFile) {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    const row = db
+      .prepare("SELECT value FROM settings WHERE scope='global' AND key='local-projects'")
+      .get()
+    return localList({ 'local-projects': row ? JSON.parse(row.value) : {} })
+  } finally {
+    db.close()
+  }
+}
+
+export function projectAliases(file) {
+  const ids = new Map()
+  for (const p of localProjects(file)) {
+    const linked = p.chatGptBacking?.projectId
+    if (linked) ids.set(linked, ids.has(linked) ? null : p.id)
+  }
+  return [...ids].filter(([, id]) => id)
+}
+
+export function findCreatedProject(list, before, name, selected) {
+  const existing = new Set(before)
+  const added = list.filter((p) => !existing.has(p.id))
+  const current = added.find(
+    (p) => p.id === selected || (selected && p.chatGptBacking?.projectId === selected),
+  )
+  if (!name) return current
+  const matches = added.filter((p) => p.name.trim() === name)
+  return matches.includes(current) ? current : only(matches)
+}
+
+// A successful create can dismiss the form before the host commits to SQLite.
+// Watch only this transaction, stopping on the first new local ID or next dialog.
+export function waitForCreatedProject(file = settingsFile, before, name, selected, signal) {
+  return new Promise((resolve, reject) => {
+    const existing = new Set(before)
+    let watcher
+    const finish = (project, error) => {
+      watcher?.close()
+      signal.removeEventListener('abort', cancel)
+      if (error) reject(error)
+      else resolve(project)
+    }
+    const cancel = () => finish()
+    function check() {
+      try {
+        const list = localProjects(file)
+        if (!list.some((p) => !existing.has(p.id)) && watcher) return
+        const created = findCreatedProject(list, before, name, selected)
+        if (!created && !name) {
+          const active = projects(file).active
+          if (active && !existing.has(active.id)) return finish(active)
+        }
+        finish(created)
+      } catch (e) {
+        finish(null, e)
+      }
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      const db = basename(file)
+      watcher = watch(dirname(file), { persistent: false }, (_, path) => {
+        if (!path || path === db || path === db + '-wal') check()
+      })
+      watcher.on('error', (e) => finish(null, e))
+    } catch (e) {
+      console.warn('监听新项目', e.message)
+    }
+    check()
+  })
+}
+
+export function resolveProject(rows, visibleThread) {
+  const list = localList(rows)
   const byId = (id) => list.find((p) => p.id === id)
   // Activity view and pinned chats don't necessarily have a parent project row.
   // Resolve the visible conversation before consulting the last persisted route.

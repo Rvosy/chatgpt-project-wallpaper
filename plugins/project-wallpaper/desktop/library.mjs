@@ -202,6 +202,15 @@ export function library(root) {
       const { folder, files, paths, meta } = playbackFiles(path)
       return { folder, files, info: { ...entry(id, folder, meta), paths } }
     },
+    adopt(draft, key, id, settings) {
+      const item = sources.get(key)
+      if (!item || item.id !== draft || !draft.startsWith('draft:'))
+        throw Error('新项目壁纸草稿已失效。')
+      const bound = entry(id, item.folder)
+      this.save(id, bound.key, settings)
+      sources.delete(key)
+      return bound.key
+    },
     save(id, key, settings) {
       const current = readProjects()
       const project = find(id, current) || { id, items: [] }

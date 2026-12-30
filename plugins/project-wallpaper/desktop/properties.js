@@ -127,18 +127,22 @@ function wallpaperSettings(state) {
     }
   )
 }
-function persist(id) {
+async function persist(id) {
   const state = assigned.get(id)
   if (state && !state.handle) return
   const settings = wallpaperSettings(state)
   errors.delete(id)
-  if (state) savedIds.add(id)
-  else savedIds.delete(id)
-  request('save', id, null, { key: state?.handle ?? null, settings }).catch((e) => {
+  try {
+    await request('save', id, null, { key: state?.handle ?? null, settings })
+    if (state) savedIds.add(id)
+    else savedIds.delete(id)
+    return true
+  } catch (e) {
     errors.set(id, '保存失败，' + e.message)
     console.error('保存壁纸失败', e)
     if (editing?.id === id) editing.note.textContent = errors.get(id)
-  })
+    return false
+  }
 }
 async function readWallpaper(op, id, valid) {
   const input = document.createElement('input')

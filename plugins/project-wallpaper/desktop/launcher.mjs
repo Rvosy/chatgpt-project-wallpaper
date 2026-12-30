@@ -63,7 +63,7 @@ if (process.argv.includes('--check')) {
       if (ready) return
       ready = true
       record(child)
-      report('项目壁纸已连接。请在左侧本地项目的「编辑项目」中选择壁纸。')
+      report('项目壁纸已连接。可在创建本地项目或打开「项目设置」时选择壁纸。')
     },
     onError(error) {
       log('壁纸组件 ' + error.message)

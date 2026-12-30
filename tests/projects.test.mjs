@@ -159,3 +159,27 @@ test('首个项目在弹窗关闭之后新建数据库仍能完成绑定', async
     db.close()
   }
 })
+test('创建窗口关闭后只写 WAL 也能识别新项目，取消监听不会遗留绑定', async (t) => {
+  const file = join(temp(t), 'state.sqlite')
+  const db = new DatabaseSync(file)
+  const task = new AbortController()
+  const timeout = setTimeout(() => task.abort(), 5000)
+  try {
+    db.exec(
+      'PRAGMA journal_mode=WAL; CREATE TABLE settings(scope TEXT,key TEXT PRIMARY KEY,value TEXT)',
+    )
+    const write = db.prepare("INSERT OR REPLACE INTO settings VALUES('global','local-projects',?)")
+    write.run(JSON.stringify({ a: rows['local-projects'].a }))
+    const pending = waitForCreatedProject(file, ['a'], 'Sakura', 'b', task.signal)
+    await new Promise((done) => setTimeout(done, 40))
+    write.run(JSON.stringify(rows['local-projects']))
+    assert.equal((await pending)?.id, 'b')
+    const stopped = waitForCreatedProject(file, ['a', 'b'], 'never', null, task.signal)
+    task.abort()
+    assert.equal(await stopped, undefined)
+  } finally {
+    clearTimeout(timeout)
+    task.abort()
+    db.close()
+  }
+})

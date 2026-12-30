@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
-import { join, normalize, basename, dirname } from 'node:path'
-import { existsSync, watch } from 'node:fs'
+import { join, normalize } from 'node:path'
+import { existsSync, unwatchFile, watchFile } from 'node:fs'
 import { homedir } from 'node:os'
 
 export const settingsFile = join(
@@ -60,9 +60,11 @@ export function findCreatedProject(list, before, name, selected) {
 export function waitForCreatedProject(file = settingsFile, before, name, selected, signal) {
   return new Promise((resolve, reject) => {
     const existing = new Set(before)
-    let watcher
+    const paths = [file, file + '-wal']
+    let pending
     const finish = (project, error) => {
-      watcher?.close()
+      clearImmediate(pending)
+      for (const path of paths) unwatchFile(path, check)
       signal.removeEventListener('abort', cancel)
       if (error) reject(error)
       else resolve(project)
@@ -71,7 +73,7 @@ export function waitForCreatedProject(file = settingsFile, before, name, selecte
     function check() {
       try {
         const list = localProjects(file)
-        if (!list.some((p) => !existing.has(p.id)) && watcher) return
+        if (!list.some((p) => !existing.has(p.id))) return
         const created = findCreatedProject(list, before, name, selected)
         if (!created && !name) {
           const active = projects(file).active
@@ -82,17 +84,12 @@ export function waitForCreatedProject(file = settingsFile, before, name, selecte
         finish(null, e)
       }
     }
+    if (signal.aborted) return resolve()
     signal.addEventListener('abort', cancel, { once: true })
-    try {
-      const db = basename(file)
-      watcher = watch(dirname(file), { persistent: false }, (_, path) => {
-        if (!path || path === db || path === db + '-wal') check()
-      })
-      watcher.on('error', (e) => finish(null, e))
-    } catch (e) {
-      console.warn('监听新项目', e.message)
-    }
-    check()
+    // macOS can coalesce the first directory events before fs.watch is ready.
+    // Observe the database and its WAL directly, including initially absent files.
+    for (const path of paths) watchFile(path, { persistent: false, interval: 200 }, check)
+    pending = setImmediate(check)
   })
 }
 

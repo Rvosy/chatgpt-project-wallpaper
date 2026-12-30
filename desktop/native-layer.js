@@ -175,11 +175,15 @@ function inject() {
     form.style.maxHeight = 'calc(100dvh / var(--codex-window-zoom, 1) - 2.5rem)'
     form.style.overflowY = 'auto'
   }
-  if (creating)
-    edit.before = request('projectIds', id).catch((e) => {
-      console.warn('无法读取本地项目', e.message)
-      return null
-    })
+  if (creating) {
+    const visible = [...document.querySelectorAll(rows)].map(rowId).map(toLocal).filter(Boolean)
+    edit.before = request('projectIds', id)
+      .then((ids) => [...new Set([...visible, ...ids])])
+      .catch((e) => {
+        console.warn('无法读取本地项目', e.message)
+        return null
+      })
+  }
   form.addEventListener('submit', edit.onSubmit, true)
   document.addEventListener('keydown', edit.onKey, true)
   const { open, apply, note, samples } = mountWallpaperSettings({

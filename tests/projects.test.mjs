@@ -3,7 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readFileSync, cpSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { projects, resolveProject } from '../desktop/projects.mjs'
+import {
+  projects,
+  resolveProject,
+  localProjects,
+  waitForCreatedProject,
+} from '../desktop/projects.mjs'
 import { library } from '../desktop/library.mjs'
 
 const rows = {
@@ -129,4 +134,28 @@ test('其他项目保存视频时，当前场景的渲染状态不变', (t) => {
   assert.notDeepEqual(db.current('b'), previous)
   db.save('a', a.key, { view: { alpha: 17 } })
   assert.notDeepEqual(db.current('a'), previous)
+})
+test('首个项目在弹窗关闭之后新建数据库仍能完成绑定', async (t) => {
+  const file = join(temp(t), 'first.sqlite')
+  const before = localProjects(file)
+  assert.deepEqual(before, [])
+  const controller = new AbortController()
+  t.after(() => controller.abort())
+  const connected = waitForCreatedProject(file, before, '初次使用', null, controller.signal)
+  const db = new DatabaseSync(file)
+  try {
+    assert.deepEqual(localProjects(file), [])
+    db.exec('CREATE TABLE settings(scope TEXT,key TEXT PRIMARY KEY,value TEXT)')
+    db.prepare("INSERT INTO settings VALUES ('global','local-projects',?)").run(
+      JSON.stringify({ new: { id: 'new', name: '初次使用', rootPaths: [] } }),
+    )
+    const deadline = setTimeout(() => controller.abort(), 5000)
+    try {
+      assert.equal((await connected)?.id, 'new')
+    } finally {
+      clearTimeout(deadline)
+    }
+  } finally {
+    db.close()
+  }
 })

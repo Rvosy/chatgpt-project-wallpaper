@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import { join, normalize, basename, dirname } from 'node:path'
-import { watch } from 'node:fs'
+import { existsSync, watch } from 'node:fs'
 import { homedir } from 'node:os'
 
 export const settingsFile = join(
@@ -21,8 +21,11 @@ function localList(rows) {
 
 // Dialogs only need identities. Avoid reading the thread history on each update.
 export function localProjects(file = settingsFile) {
+  // An empty profile may create its settings file only after the first project.
+  if (!existsSync(file)) return []
   const db = new DatabaseSync(file, { readOnly: true })
   try {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='settings'").get()) return []
     const row = db
       .prepare("SELECT value FROM settings WHERE scope='global' AND key='local-projects'")
       .get()

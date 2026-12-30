@@ -1,3 +1,4 @@
+import { settings, create } from './dialog-fixtures.mjs'
 import { strict as assert } from 'node:assert'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -61,17 +62,6 @@ const settle = () =>
   )
 const block = page.locator('[data-wallpaper-section]')
 const button = (name) => page.getByRole('button', { name, exact: true })
-const local =
-  '<div><section id="folders"><h2>本地文件夹</h2><p>仅在这台电脑上可用</p><fieldset><div class="divide-border"><button type=button class="w-full">添加文件夹</button></div></fieldset></section></div>'
-const sources =
-  '<section id="uploads"><h2>可用来源</h2><button type=button class="w-full">添加来源</button><input hidden type=file multiple></section>'
-const settings = (heading = '项目设置', folders = local) =>
-  '<header><h1>' +
-  heading +
-  '</h1></header><div class="overflow-y-auto"><label>项目名称<input type=text value="同名"></label>' +
-  sources +
-  folders +
-  '</div><footer><button type=button>高级设置</button><button type=submit disabled>保存</button></footer>'
 async function show(inner, attr = '') {
   await page.evaluate(
     ([inner, attr]) => {
@@ -101,8 +91,6 @@ const waitUntil = async (predicate) => {
     await new Promise((r) => setTimeout(r, 25))
   }
 }
-const create =
-  '<header><h2>创建项目</h2></header><div class="overflow-y-auto"><button type=button role=radio aria-checked=true>本地项目</button><label>项目名称<input type=text value="同名"></label><div>此计算机<button type=button>添加</button></div><aside>添加现有文件夹</aside></div><footer><button type=submit>创建项目</button></footer>'
 try {
   await page.setContent(
     '<div id=a data-app-action-sidebar-project-id=A data-app-action-sidebar-project-label="同名">A</div><div id=b data-app-action-sidebar-project-id=g-p-b aria-current=page data-app-action-sidebar-project-label="同名">B</div><main data-app-shell-main-surface style="width:320px;height:180px"><div contenteditable=true></div></main>',

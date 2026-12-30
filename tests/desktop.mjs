@@ -1,8 +1,8 @@
 // Opt-in integration test. Never attach to the normal profile or start a network endpoint.
+import { create, settings } from './dialog-fixtures.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { resolve, join } from 'node:path'
-import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { getConfig } from '../desktop/config.mjs'
@@ -10,7 +10,7 @@ import { connectDesktop } from '../desktop/connection.mjs'
 import { library } from '../desktop/library.mjs'
 
 const { app } = getConfig()
-const root = mkdtempSync(join(tmpdir(), 'ProjectWallpaper-test-'))
+const root = mkdtempSync(resolve('we-test-desktop-'))
 const db = library(root)
 for (const [name, alpha] of [
   ['Video', 100],
@@ -116,6 +116,30 @@ try {
       }
       await delay(80)
     }
+  }
+  for (const [label, markup] of [
+    ['settings', settings().replace('同名', 'Video')],
+    ['create', create],
+  ]) {
+    const block = await evaluate(`(async()=>{
+      const node = document.createElement('div')
+      node.setAttribute('role','dialog')
+      node.innerHTML = '<form>'+ ${JSON.stringify(markup)} +'</form>'
+      document.querySelector('#wp-test').append(node)
+      const frame = ()=>new Promise(done=>requestAnimationFrame(done))
+      await frame()
+      await frame()
+      const id=wallpaperLab.inspect().edit
+      const ok=node.querySelectorAll('[data-wallpaper-section]').length===1 && !node.querySelector('#uploads [data-wallpaper-section]')
+      node.remove()
+      await frame()
+      await frame()
+      return {id,ok}
+    })()`)
+    assert.ok(block.ok)
+    if (label === 'create') assert.match(block.id, /^draft:/)
+    else assert.equal(block.id, 'Video')
+    console.log('Verified isolated client form fixture', label)
   }
   await evaluate('document.querySelector("#wp-test").remove();wallpaperLab.destroy()')
 } finally {

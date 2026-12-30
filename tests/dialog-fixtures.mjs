@@ -10,4 +10,4 @@ export const settings = (heading = '项目设置', folders = local) =>
   folders +
   '</div><footer><button type=button>高级设置</button><button type=submit disabled>保存</button></footer>'
 export const create =
-  '<header><h2>创建项目</h2></header><div class="overflow-y-auto"><button type=button role=radio aria-checked=true>本地项目</button><label>项目名称<input type=text value="同名"></label><div>此计算机<button type=button>添加</button></div><aside>添加现有文件夹</aside></div><footer><button type=submit>创建项目</button></footer>'
+  '<header><h2>创建项目</h2></header><div class="overflow-y-auto"><button type=button role=radio aria-checked=true>本地项目</button><fieldset><label>项目名称<input id="chatgpt-project-name" name="project-name" type=text value="同名"></label></fieldset><div>此计算机<button type=button>添加</button></div><aside>添加现有文件夹</aside></div><footer><button type=submit>创建项目</button></footer>'

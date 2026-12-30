@@ -60,10 +60,11 @@ function folderFields(form, knownProject) {
 function projectDialog(dialog) {
   const form = dialog.matches('form') ? dialog : dialog.querySelector('form')
   const submit = form?.querySelector('button[type=submit]')
-  const name = form?.querySelector(
-    'input[name=projectName], input[data-project-name], input[type=text]:not([data-wallpaper-section] *), input:not([type]):not([data-wallpaper-section] *)',
-  )
   if (!submit) return
+  const name =
+    form.querySelector(
+      'input#chatgpt-project-name, input[name="project-name"], input[name=projectName], input[data-project-name]',
+    ) || form.querySelector('input:is([type=text],:not([type])):not([data-wallpaper-section] *)')
   const title = textOf(dialog.querySelector('h1,h2,[role=heading]'))
   if (/确认|移除|删除|归档|刪除|confirm|delete|remove|archive/i.test(title)) return
   const direct = [form, dialog, form.querySelector('[data-local-project-id]')]
@@ -73,7 +74,8 @@ function projectDialog(dialog) {
   if (!name && !direct) return
   const creating =
     !direct &&
-    (creation.test(title) ||
+    (name?.id === 'chatgpt-project-name' ||
+      creation.test(title) ||
       creation.test(textOf(submit)) ||
       form.hasAttribute('data-create-project'))
   const fields = folderFields(form, !!direct || editTitle.test(title) || creating)
@@ -81,10 +83,10 @@ function projectDialog(dialog) {
     name?.closest('[class*=overflow-y-auto]') || form.querySelector('[class*=overflow-y-auto]')
   if (creating) {
     const selection = form.querySelector(
-      '[aria-checked=true],[role=tab][aria-selected=true],button[aria-pressed=true],input[type=radio]:checked',
+      '[role=radio][aria-checked=true], [role=tab][aria-selected=true], [data-variant=form] [data-state=on], button[aria-pressed=true]:not([data-wallpaper-section] *), input[type=radio]:checked',
     )
     const local = /本地项目|本機專案|local project|^local$/i
-    const option = selection?.value || textOf(selection)
+    const option = selection?.dataset.value || selection?.value || textOf(selection)
     if (/^(cloud|remote|云端项目|雲端專案|项目|專案|project)$/i.test(option)) return
     const picker = [...form.querySelectorAll('button,aside')].some(
       (n) =>

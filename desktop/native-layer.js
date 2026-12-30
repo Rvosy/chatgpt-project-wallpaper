@@ -42,6 +42,11 @@ function status() {
 function track(e) {
   const row = e.target.closest?.(rows)
   if (row) target = rowId(row)
+  else if (
+    e.type === 'pointerdown' &&
+    !e.target.closest?.('[role=dialog],[role=menu],[role=menuitem]')
+  )
+    target = null
   if (
     editing?.submitted &&
     (e.type === 'pointerdown' || e.type === 'click') &&
@@ -340,6 +345,7 @@ function affectsRoute(record) {
   if (record.target.closest?.('[role=dialog]')) return true
   if (record.type === 'attributes')
     return (
+      record.attributeName !== 'data-value' &&
       record.attributeName !== 'disabled' &&
       record.attributeName !== 'aria-disabled' &&
       record.attributeName !== 'aria-checked' &&
@@ -382,6 +388,9 @@ observer.observe(document.body, {
     'aria-checked',
     'aria-pressed',
     'data-project-type',
+    'data-value',
+    'data-local-project-id',
+    'data-project-id',
     'data-app-action-sidebar-project-label',
     'data-app-shell-active-page',
     'data-app-action-sidebar-thread-id',

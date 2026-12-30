@@ -167,6 +167,19 @@ try {
   console.log(
     'Settings: separate folders, linked ID, duplicate names, advanced, disabled/native save and cancel OK',
   )
+  await show(
+    create
+      .replaceAll('创建项目', 'Créer un projet')
+      .replace('本地项目', 'Projet local')
+      .replace('aria-checked=true', 'aria-checked=true data-value=local')
+      .replace('此计算机', 'Cet ordinateur')
+      .replace('>添加<', '>Ajouter<'),
+  )
+  assert.equal(await block.count(), 1)
+  await page.locator('[role=radio]').evaluate((n) => (n.dataset.value = 'cloud'))
+  await settle()
+  assert.equal(await block.count(), 0)
+  await close()
   await show(create)
   await button('试用湖景视频').click()
   await alpha.fill('55')
